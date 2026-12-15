@@ -76,8 +76,32 @@ var (
 // ---------------------------------------------------------------- настройки
 
 type Target struct {
-	Type  string `json:"type"` // country | name
+	Type  string `json:"type"` // country | name | sub (подписка по ID или OwnSource — свои серверы)
 	Value string `json:"value"`
+}
+
+// Subscription — подписка у провайдера. ID — постоянный: по нему подписку находят пары
+// и сохранённые копии, даже если ссылка или название сменились.
+type Subscription struct {
+	ID        string `json:"id"`
+	URL       string `json:"url"`
+	UserAgent string `json:"user_agent"`
+	SendHWID  bool   `json:"send_hwid"`
+	HWID      string `json:"hwid"`
+}
+
+// LegacySubID — ID подписки, перенесённой из настроек с одной подпиской: её сохранённые
+// копии лежат под старыми именами файлов.
+const LegacySubID = "main"
+
+// OwnSource — источник «свои серверы» (ссылки, добавленные вручную).
+const OwnSource = "own"
+
+const defaultUA = "v2rayN/7.10.5"
+
+// NewSubscription — подписка с настройками по умолчанию.
+func NewSubscription(url string) Subscription {
+	return Subscription{ID: randHex(3), URL: url, UserAgent: defaultUA, SendHWID: true, HWID: "auto"}
 }
 
 type Pair struct {
@@ -88,13 +112,14 @@ type Pair struct {
 }
 
 type Settings struct {
-	Subscription struct {
-		URL       string `json:"url"`
-		UserAgent string `json:"user_agent"`
-		SendHWID  bool   `json:"send_hwid"`
-		HWID      string `json:"hwid"`
-	} `json:"subscription"`
-	RuSource             string `json:"ru_source"` // provider | public
+	Subscriptions []Subscription `json:"subscriptions"`
+	// Subscription — одна подписка, как было до нескольких; при чтении переносится в Subscriptions
+	Subscription *Subscription `json:"subscription,omitempty"`
+	// Servers — свои серверы: ссылки vless://, vmess://, trojan://, ss://, hysteria2:// и др.
+	Servers []string `json:"servers"`
+	// RuSource — откуда списки российских сайтов (напрямую) и DNS: public — публичные;
+	// provider:<ID подписки> — профиль провайдера этой подписки; provider — первой подписки с профилем
+	RuSource             string `json:"ru_source"`
 	BlockAds             bool   `json:"block_ads"`
 	AppleMicrosoftDirect bool   `json:"apple_microsoft_direct"`
 	PoolExclude          struct {
@@ -114,9 +139,8 @@ type Settings struct {
 
 func DefaultSettings() Settings {
 	var s Settings
-	s.Subscription.UserAgent = "v2rayN/7.10.5"
-	s.Subscription.SendHWID = true
-	s.Subscription.HWID = "auto"
+	s.Subscriptions = []Subscription{}
+	s.Servers = []string{}
 	s.RuSource = "public"
 	s.BlockAds = true
 	s.AppleMicrosoftDirect = true
@@ -151,11 +175,36 @@ func LoadSettings() (Settings, error) {
 }
 
 func (s *Settings) normalize() {
-	if s.Subscription.UserAgent == "" {
-		s.Subscription.UserAgent = "v2rayN/7.10.5"
+	if s.Subscription != nil { // настройки с одной подпиской
+		if s.Subscription.URL != "" && !s.hasURL(s.Subscription.URL) {
+			legacy := *s.Subscription
+			legacy.ID = LegacySubID
+			if s.hasID(LegacySubID) {
+				legacy.ID = ""
+			}
+			s.Subscriptions = append(s.Subscriptions, legacy)
+		}
+		s.Subscription = nil
 	}
-	if s.Subscription.HWID == "" {
-		s.Subscription.HWID = "auto"
+	if s.Subscriptions == nil {
+		s.Subscriptions = []Subscription{}
+	}
+	if s.Servers == nil {
+		s.Servers = []string{}
+	}
+	ids := map[string]bool{}
+	for i := range s.Subscriptions {
+		sub := &s.Subscriptions[i]
+		if sub.UserAgent == "" {
+			sub.UserAgent = defaultUA
+		}
+		if sub.HWID == "" {
+			sub.HWID = "auto"
+		}
+		for sub.ID == "" || ids[sub.ID] || sub.ID == OwnSource {
+			sub.ID = randHex(3)
+		}
+		ids[sub.ID] = true
 	}
 	for _, p := range []*[]string{&s.PoolExclude.Countries, &s.PoolExclude.Names} {
 		if *p == nil {
@@ -174,6 +223,24 @@ func (s *Settings) normalize() {
 	}
 }
 
+func (s *Settings) hasURL(u string) bool {
+	for _, x := range s.Subscriptions {
+		if x.URL == u {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Settings) hasID(id string) bool {
+	for _, x := range s.Subscriptions {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func SaveSettings(s Settings) error { return writeJSON(SettingsPath, s, 0o600) }
 
 // ---------------------------------------------------------------- проверка настроек из интерфейса
@@ -185,6 +252,7 @@ var (
 	urlRe    = regexp.MustCompile(`^https?://\S+$`)
 	dohRe    = regexp.MustCompile(`^https://[^\s/]+(/\S*)?$`)
 	hwidRe   = regexp.MustCompile(`^[\w.:-]+$`)
+	subIDRe  = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 )
 
 func sval(v, name string, maxlen int, re *regexp.Regexp) (string, error) {
@@ -215,18 +283,40 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 	}
 	s := cur
 	s.normalize()
-	if s.Subscription.URL, err = sval(s.Subscription.URL, "ссылка на подписку", 2000, urlRe); err != nil {
-		return s, err
+	if len(s.Subscriptions) > 10 {
+		return s, failf("подписок — не больше 10")
 	}
-	if s.Subscription.UserAgent, err = sval(s.Subscription.UserAgent, "User-Agent", 200, nil); err != nil {
-		return s, err
+	urls := map[string]bool{}
+	for i := range s.Subscriptions {
+		sub := &s.Subscriptions[i]
+		n := sprintf("подписка %d", i+1)
+		if !subIDRe.MatchString(sub.ID) {
+			return s, failf("%s: неверный ID", n)
+		}
+		if sub.URL, err = sval(sub.URL, n+": ссылка", 2000, urlRe); err != nil {
+			return s, err
+		}
+		if urls[sub.URL] {
+			return s, failf("%s: такая ссылка уже добавлена", n)
+		}
+		urls[sub.URL] = true
+		if sub.UserAgent, err = sval(sub.UserAgent, n+": User-Agent", 200, nil); err != nil {
+			return s, err
+		}
+		if sub.HWID, err = sval(sub.HWID, n+": HWID", 100, hwidRe); err != nil {
+			return s, err
+		}
 	}
-	if s.Subscription.HWID, err = sval(s.Subscription.HWID, "HWID", 100, hwidRe); err != nil {
+	if s.Servers, err = validServers(s.Servers); err != nil {
 		return s, err
 	}
 	s.normalize()
-	if s.RuSource != "provider" && s.RuSource != "public" {
-		return s, failf("источник российских списков: provider или public")
+	if id, ok := strings.CutPrefix(s.RuSource, "provider:"); ok {
+		if !s.hasID(id) {
+			s.RuSource = "provider" // подписку удалили — списки первой подписки с профилем
+		}
+	} else if s.RuSource != "provider" && s.RuSource != "public" {
+		return s, failf("источник российских списков: провайдер подписки или публичные")
 	}
 	if len(s.PoolExclude.Countries) > 100 || len(s.PoolExclude.Names) > 50 {
 		return s, failf("исключения: слишком длинный список")
@@ -314,6 +404,10 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 				return s, err
 			}
 			p.Target.Value = strings.ToUpper(v)
+		case "sub":
+			if p.Target.Value != OwnSource && !s.hasID(p.Target.Value) {
+				return s, failf("пара %d: такой подписки больше нет — выберите другую цель", n)
+			}
 		case "name":
 			v, err := sval(p.Target.Value, sprintf("пара %d: сервер", n), 120, nil)
 			if err != nil {
@@ -324,8 +418,41 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 			}
 			p.Target.Value = v
 		default:
-			return s, failf("пара %d: цель — страна или сервер по названию", n)
+			return s, failf("пара %d: цель — страна, подписка или сервер по названию", n)
 		}
 	}
 	return s, nil
+}
+
+// validServers — свои серверы: по ссылке в строке, пустые строки убираются.
+// Каждая ссылка должна разбираться — иначе сохранять нечего.
+func validServers(links []string) ([]string, error) {
+	out := []string{}
+	for _, l := range links {
+		for _, line := range strings.Split(l, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if len(line) > 8000 {
+				return nil, failf("свой сервер %d: слишком длинная ссылка", len(out)+1)
+			}
+			_, ob, err := fromLink(line)
+			if err == nil && !validServer(ob) {
+				err = Fail{"нет адреса сервера"}
+			}
+			if err != nil {
+				short := line
+				if r := []rune(line); len(r) > 40 {
+					short = string(r[:40]) + "…"
+				}
+				return nil, failf("свой сервер %d (%s): %v", len(out)+1, short, err)
+			}
+			out = append(out, line)
+		}
+	}
+	if len(out) > 200 {
+		return nil, failf("своих серверов — не больше 200")
+	}
+	return out, nil
 }

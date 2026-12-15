@@ -217,14 +217,17 @@ func datCategories(data []byte, kind string) (map[string]*datRule, error) {
 
 type provSet struct{ tag, path, kind string }
 
-// providerRuleSets — профиль провайдера: DirectSites/DirectIp → свои .srs.
-func (r *run) providerRuleSets(prov Obj) []provSet {
+// providerRuleSets — профиль провайдера подписки id: списки «напрямую» (DirectSites, DirectIp)
+// → свои .srs. Файлы у каждой подписки свои. Списки «через VPN» (ProxySites) не нужны:
+// всё, для чего нет правила, и так идёт через VPN.
+func (r *run) providerRuleSets(prov Obj, id, label string) []provSet {
 	var result []provSet
-	for _, k := range [][3]string{{"site", "Geositeurl", "DirectSites"}, {"ip", "Geoipurl", "DirectIp"}} {
+	for _, k := range [][2]string{{"site", "Geositeurl"}, {"ip", "Geoipurl"}} {
 		kind := k[0]
 		u := or(ds(prov[k[1]]), ds(prov[strings.ToLower(k[1])]))
+		field := map[string]string{"site": "DirectSites", "ip": "DirectIp"}[kind]
 		var wanted []string
-		for _, x := range da(prov[k[2]]) {
+		for _, x := range da(prov[field]) {
 			if _, w, ok := strings.Cut(ds(x), ":"); ok {
 				lw := strings.ToLower(w)
 				// локалка обрабатывается отдельно, Apple/Microsoft — своей настройкой
@@ -236,23 +239,26 @@ func (r *run) providerRuleSets(prov Obj) []provSet {
 		if u == "" || len(wanted) == 0 {
 			continue
 		}
-		datPath := filepath.Join(RulesDir, "provider-geo"+kind+".dat")
+		datPath := filepath.Join(RulesDir, subFile(id, "provider-geo"+kind, ".dat"))
+		if id != LegacySubID {
+			datPath = filepath.Join(RulesDir, "provider-"+id+"-geo"+kind+".dat")
+		}
 		_, data, err := r.get(u, nil, 90*time.Second)
 		if err == nil {
 			writeFile(datPath, data, 0o644)
 		} else {
 			if !exists(datPath) {
-				r.Warn("списки провайдера недоступны: %v", err)
+				r.Warn("списки провайдера %s недоступны: %v", label, err)
 				continue
 			}
 			if !r.offline {
-				r.Warn("списки провайдера: %v; использую прошлую версию", err)
+				r.Warn("списки провайдера %s: %v; использую прошлую версию", label, err)
 			}
 			data, _ = os.ReadFile(datPath)
 		}
 		cats, err := datCategories(data, kind)
 		if err != nil {
-			r.Warn("списки провайдера повреждены: %v", err)
+			r.Warn("списки провайдера %s повреждены: %v", label, err)
 			continue
 		}
 		prefix := "geosite"
@@ -262,10 +268,13 @@ func (r *run) providerRuleSets(prov Obj) []provSet {
 		for _, w := range wanted {
 			rule := cats[strings.ToUpper(w)]
 			if rule == nil {
-				r.Warn("в списках провайдера нет категории %s:%s", prefix, w)
+				r.Warn("в списках провайдера %s нет категории %s:%s", label, prefix, w)
 				continue
 			}
 			fname := "prov-" + prefix + "-" + strings.ToLower(w)
+			if id != LegacySubID {
+				fname = "prov-" + id + "-" + prefix + "-" + strings.ToLower(w)
+			}
 			dst := filepath.Join(RulesDir, fname+".srs")
 			if err := core.CompileRuleSet(dst, rule.domain, rule.suffix, rule.keyword, rule.regex, rule.cidr); err != nil {
 				r.Warn("не удалось собрать %s: %v", fname, err)

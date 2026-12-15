@@ -298,7 +298,7 @@ func classify(servers []*Server, st Settings, probe map[string]probeResult, prob
 			s.Country = s.Flag
 		}
 		reasons := []string{}
-		if s.Country == "" {
+		if s.Country == "" && s.Source != OwnSource { // свой сервер добавлен человеком сам — годится и так
 			reasons = append(reasons, "страна неизвестна")
 		}
 		if s.Warp {

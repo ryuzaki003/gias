@@ -81,17 +81,51 @@ fn service_exe() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-/// Адрес страницы: служба (по одноразовому коду) или страница ошибки.
-fn target() -> (WebviewUrl, Option<String>) {
+/// Версия как числа: "0.10.2" → [0, 10, 2]; None, если это не номер версии (например, "dev").
+fn parse_version(v: &str) -> Option<Vec<u64>> {
+    v.trim().trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect()
+}
+
+/// macOS: служба работает своей копией программы, и замена gias.app её не обновляет.
+/// Если служба старше окна — вернуть (версия службы, версия окна), чтобы предложить обновить её.
+/// Новее окна службу не трогаем: переустановка из старого gias.app откатила бы её.
+fn outdated_service(app: &AppHandle) -> Option<(String, String)> {
+    if !cfg!(target_os = "macos") || service_exe().is_none() {
+        return None;
+    }
+    let st = api("GET", "/api/status", None).ok()?;
+    let svc = st["version"]["gias"].as_str()?.to_string();
+    let mine = app.package_info().version.to_string();
+    (parse_version(&svc)? < parse_version(&mine)?).then_some((svc, mine))
+}
+
+/// Что показать в окне: страницу службы (по одноразовому коду) или свою страницу —
+/// с ошибкой связи или с предложением обновить службу.
+enum Page {
+    Service(String),
+    Error(String),
+    Outdated(String, String),
+}
+
+fn target(app: &AppHandle) -> Page {
+    if let Some((svc, mine)) = outdated_service(app) {
+        return Page::Outdated(svc, mine);
+    }
     match nonce() {
-        Ok(n) => (WebviewUrl::External(format!("{SERVICE}/#nonce={n}").parse().expect("адрес службы")), None),
-        Err(e) => (WebviewUrl::App("index.html".into()), Some(e)),
+        Ok(n) => Page::Service(n),
+        Err(e) => Page::Error(e),
     }
 }
 
-fn err_script(e: &Option<String>) -> String {
+fn page_script(p: &Page) -> String {
+    let (error, outdated) = match p {
+        Page::Error(e) => (Some(e.as_str()), None),
+        Page::Outdated(svc, mine) => (None, Some(serde_json::json!({ "service": svc, "app": mine }))),
+        Page::Service(_) => (None, None),
+    };
     let info = serde_json::json!({
-        "error": e,
+        "error": error,
+        "outdated": outdated,
         "os": std::env::consts::OS,
         "canInstall": cfg!(not(target_os = "linux")) && service_exe().is_some(),
     });
@@ -106,8 +140,12 @@ pub fn open_main(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let (url, err) = target();
-    let mut b = WebviewWindowBuilder::new(app, "main", url).initialization_script(err_script(&err));
+    let page = target(app);
+    let url = match &page {
+        Page::Service(n) => WebviewUrl::External(format!("{SERVICE}/#nonce={n}").parse().expect("адрес службы")),
+        _ => WebviewUrl::App("index.html".into()),
+    };
+    let mut b = WebviewWindowBuilder::new(app, "main", url).initialization_script(page_script(&page));
     if let Some(icon) = app.default_window_icon().cloned() {
         match b.icon(icon) {
             Ok(nb) => b = nb, // эмблема gias в заголовке и на панели задач
@@ -163,7 +201,7 @@ async fn install_service() -> Result<(), String> {
 fn elevated_install(exe: &std::path::Path, user: &str) -> Result<(), String> {
     let lit = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let script = format!(
-        "do shell script quoted form of {} & \" service install --user \" & quoted form of {} with administrator privileges with prompt \"gias устанавливает службу VPN\"",
+        "do shell script quoted form of {} & \" service install --user \" & quoted form of {} with administrator privileges with prompt \"gias устанавливает или обновляет службу VPN\"",
         lit(&exe.to_string_lossy()),
         lit(user)
     );
@@ -246,4 +284,18 @@ fn main() {
             open_main(_app);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_version as v;
+
+    #[test]
+    fn versions() {
+        assert!(v("0.1.0") < v("0.2.0"));
+        assert!(v("0.9.0") < v("0.10.0")); // числами, а не строками
+        assert!(v("0.2.0") == v("v0.2.0"));
+        assert!(v("0.2.1") > v("0.2.0"));
+        assert_eq!(v("dev"), None); // самосборная служба — не сравниваем
+    }
 }

@@ -234,6 +234,11 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 		groups := []LiveGroup{}
 		if hasState {
 			groups = groupsLive(st, proxies)
+			for i, g := range groups {
+				if g.Mode != nil && *g.Mode == "manual" && g.Current != nil {
+					groups[i].Bad = d.health.badReason(*g.Current, time.Now())
+				}
+			}
 		}
 		var updated any
 		if st.Updated != 0 {
@@ -244,8 +249,8 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			"services": map[string]any{"sing-box": unit(d.core.Running()), "killswitch": unit(d.ks.Active()),
 				"timer": unit(true), "tun": platform.TunExists(TunName)},
 			"subscribed": subscribed(), "configured": exists(ConfigPath),
-			"api": apiOK, "next_update": d.nextTime().Unix(), "updated": updated, "info": st.Info,
-			"ru_source": st.RuSource, "problems": problems, "groups": groups, "traffic": traffic,
+			"api": apiOK, "next_update": d.nextTime().Unix(), "updated": updated, "info": st.Info, "subs": st.Subs,
+			"ru_source": st.RuSource, "ru_label": st.RuLabel, "problems": problems, "groups": groups, "traffic": traffic,
 			"down": d.downGroups(), "job": d.jobs.View().Brief(), "vpn_off": VPNOff(),
 			"events":  d.eventList(),
 			"version": map[string]string{"gias": Version, "sing_box": core.Version()},
@@ -258,6 +263,11 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			for _, m := range g.Members {
 				memb[m] = append(memb[m], g.Tag)
 			}
+		}
+		quar := d.core.Quarantined()
+		srcLabel := map[string]string{OwnSource: "свой сервер"}
+		for _, ss := range st.Subs {
+			srcLabel[ss.ID] = "из " + ss.Label
 		}
 		out := []map[string]any{}
 		for _, s := range st.Servers {
@@ -276,6 +286,13 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			}
 			row["flag_emoji"], row["exit_emoji"], row["delay"], row["groups"], row["type"] =
 				fe, ee, lastDelay(proxies, s.Name), gs, proxies[s.Name].Type
+			row["source_label"] = srcLabel[s.Source]
+			if why := d.health.badReason(s.Name, time.Now()); why != "" {
+				row["bad"] = why
+			}
+			if until, in := quar[s.Name]; in {
+				row["quarantine"] = map[string]any{"until": until.Unix(), "reason": d.health.reason(s.Name)}
+			}
 			out = append(out, row)
 		}
 		return map[string]any{"servers": out}, nil
@@ -304,11 +321,19 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 		for _, s := range Catalog {
 			cat = append(cat, map[string]string{"id": s.ID, "name": s.Name})
 		}
+		subs := st.Subs
+		if subs == nil {
+			subs = []*SubState{}
+		}
 		return map[string]any{"settings": cur, "catalog": cat, "targets": webTargets(st),
-			"provider": exists(ProviderPath), "hwid_auto": MachineHWID()}, nil
+			"provider": anyProvider(subs) || exists(ProviderPath), "subs": subs, "own_label": ownLabel,
+			"hwid_auto": MachineHWID()}, nil
 
 	case "/api/job":
 		return map[string]any{"job": d.jobs.View()}, nil
+
+	case "/api/events": // события сторожа — лёгкий запрос, уведомления опрашивают его часто
+		return map[string]any{"events": d.eventList()}, nil
 
 	case "/api/recovery":
 		return d.recoveryInfo(), nil
@@ -322,7 +347,7 @@ func webTargets(st *State) map[string]any {
 	pool := []map[string]any{} // для настроек пула: страна и причины, по которым сервер не подходит сам
 	for _, s := range st.Servers {
 		auto := []string{}
-		if s.Country == "" {
+		if s.Country == "" && s.Source != OwnSource {
 			auto = append(auto, "unknown")
 		}
 		if s.Warp {
@@ -351,7 +376,18 @@ func webTargets(st *State) map[string]any {
 	for _, c := range ccs {
 		countries = append(countries, map[string]any{"cc": c, "flag": ccToFlag(c), "count": counts[c]})
 	}
-	return map[string]any{"countries": countries, "special": special, "servers": all, "pool": pool}
+	sources := []map[string]any{}
+	count := map[string]int{}
+	for _, s := range st.Servers {
+		count[s.Source]++
+	}
+	for _, ss := range st.Subs {
+		sources = append(sources, map[string]any{"id": ss.ID, "label": ss.Group, "count": count[ss.ID]})
+	}
+	if count[OwnSource] > 0 {
+		sources = append(sources, map[string]any{"id": OwnSource, "label": ownLabel, "count": count[OwnSource]})
+	}
+	return map[string]any{"countries": countries, "special": special, "servers": all, "pool": pool, "sources": sources}
 }
 
 // ---------------------------------------------------------------- POST
@@ -425,6 +461,15 @@ func (ws *webServer) apiPost(path string, data map[string]json.RawMessage) (any,
 		}
 		return nil, Fail{"неизвестное действие"}
 
+	case "/api/release": // снять карантин с сервера сейчас
+		name := str(data["server"])
+		if _, in := d.core.Quarantined()[name]; !in {
+			return nil, Fail{"сервер не в карантине"}
+		}
+		d.core.Release(name)
+		log.Printf("gias: карантин «%s» снят вручную", name)
+		return map[string]any{"ok": true}, nil
+
 	case "/api/select":
 		st, _ := LoadState()
 		group, target := str(data["group"]), str(data["server"])
@@ -452,6 +497,7 @@ func (ws *webServer) apiPost(path string, data map[string]json.RawMessage) (any,
 		if err := d.clash.call("PUT", "/proxies/"+q(g.Tag), map[string]string{"name": target}, 8*time.Second, nil); err != nil {
 			return nil, err
 		}
+		d.health.clearBad()
 		return map[string]any{"ok": true}, nil
 
 	case "/api/settings":
@@ -473,7 +519,8 @@ func (ws *webServer) apiPost(path string, data map[string]json.RawMessage) (any,
 		}
 		var job any
 		if apply {
-			j, err := d.startUpdate("Применение настроек", UpdateOpts{NoProbe: old.Subscription.URL == s.Subscription.URL})
+			// новые подписки и свои серверы проверяются и при быстром обновлении (их нет в кеше стран)
+			j, err := d.startUpdate("Применение настроек", UpdateOpts{NoProbe: sameSources(old, s)})
 			if err != nil {
 				return nil, err
 			}
@@ -484,8 +531,26 @@ func (ws *webServer) apiPost(path string, data map[string]json.RawMessage) (any,
 	return nil, Fail{"нет такого запроса"}
 }
 
-// subscribed — задана ли ссылка на подписку (иначе окно предлагает её ввести).
+// subscribed — есть ли подписка или свои серверы (иначе окно предлагает ввести ссылку).
 func subscribed() bool {
 	st, err := LoadSettings()
-	return err == nil && st.Subscription.URL != ""
+	return err == nil && (len(st.Subscriptions) > 0 || len(st.Servers) > 0)
+}
+
+// sameSources — подписки и свои серверы не менялись.
+func sameSources(a, b Settings) bool {
+	if len(a.Subscriptions) != len(b.Subscriptions) || len(a.Servers) != len(b.Servers) {
+		return false
+	}
+	for i := range a.Subscriptions {
+		if a.Subscriptions[i] != b.Subscriptions[i] {
+			return false
+		}
+	}
+	for i := range a.Servers {
+		if a.Servers[i] != b.Servers[i] {
+			return false
+		}
+	}
+	return true
 }

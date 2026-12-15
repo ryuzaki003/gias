@@ -15,14 +15,28 @@ type Group struct {
 	Members  []string `json:"members"`
 }
 
-func targetLabel(t Target) string {
-	if t.Type == "country" {
+func targetLabel(t Target, subs []*SubState) string {
+	switch t.Type {
+	case "country":
 		return ccToFlag(t.Value) + " " + t.Value
+	case "sub":
+		if t.Value == OwnSource {
+			return ownLabel
+		}
+		for _, ss := range subs {
+			if ss.ID == t.Value {
+				return ss.Group
+			}
+		}
+		return subGroupLabel(t.Value)
 	}
 	return "★ " + t.Value
 }
 
 func targetMembers(t Target, servers []*Server) []*Server {
+	if t.Type == "sub" {
+		return sourceMembers(t.Value, servers)
+	}
 	var out []*Server
 	for _, s := range servers {
 		if t.Type == "country" && s.Country == t.Value ||
@@ -31,6 +45,24 @@ func targetMembers(t Target, servers []*Server) []*Server {
 		}
 	}
 	return out
+}
+
+// sourceMembers — серверы подписки (или своих серверов) для её группы: те, что годятся в общий
+// пул (без российских выходов, WARP и исключённых); если таких нет — все её серверы.
+func sourceMembers(source string, servers []*Server) []*Server {
+	var pool, all []*Server
+	for _, s := range servers {
+		if s.Source == source {
+			all = append(all, s)
+			if s.InPool {
+				pool = append(pool, s)
+			}
+		}
+	}
+	if len(pool) > 0 {
+		return pool
+	}
+	return all
 }
 
 func dohServer(raw, tag, detour string) Obj {
@@ -63,7 +95,7 @@ func groupOutbounds(label string, members []*Server) []any {
 	return []any{
 		Obj{"type": "selector", "tag": label, "outbounds": append([]any{auto}, names...), "default": auto,
 			"interrupt_exist_connections": true},
-		Obj{"type": "urltest", "tag": auto, "outbounds": names, "url": TestURL, "interval": "1m",
+		Obj{"type": "urltest", "tag": auto, "outbounds": names, "url": TestURL, "interval": "30s",
 			"tolerance": 150, "idle_timeout": "30m", "interrupt_exist_connections": true},
 	}
 }
@@ -85,7 +117,7 @@ func cloneObj(o Obj) Obj {
 }
 
 // buildConfig — конфиг встроенного sing-box.
-func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret string) (Obj, []Group, []string, error) {
+func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clashSecret string) (Obj, []Group, []string, error) {
 	defs := map[string]Obj{}
 	var order []string
 	var problems []string
@@ -121,10 +153,12 @@ func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret 
 	groups := groupOutbounds(PoolTag, pool)
 
 	// DNS-серверы
+	// профиль провайдера выбранной подписки: списки «напрямую» и DNS
+	ruSub := ruProvider(st, subs)
 	dnsDirect, dnsRemote := st.DNS.Direct, st.DNS.Remote
-	if st.RuSource == "provider" && prov != nil {
-		dnsDirect = or(ds(prov["DomesticDNSDomain"]), dnsDirect)
-		dnsRemote = or(ds(prov["RemoteDNSDomain"]), dnsRemote)
+	if ruSub != nil {
+		dnsDirect = or(ds(ruSub.prov["DomesticDNSDomain"]), dnsDirect)
+		dnsRemote = or(ds(ruSub.prov["RemoteDNSDomain"]), dnsRemote)
 	}
 	dnsServers := []any{dohServer(dnsDirect, "dns-direct", ""), dohServer(dnsRemote, "dns-remote", PoolTag),
 		Obj{"type": "local", "tag": "dns-local"}}
@@ -146,11 +180,28 @@ func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret 
 		}
 	}
 
-	// пары «сервисы → цель»
+	// группы целей пар
 	var stateGroups []Group
 	made := map[string]int{} // label → индекс в stateGroups
+	ensureGroup := func(label string, members []*Server) int {
+		if idx, ok := made[label]; ok {
+			return idx
+		}
+		groups = append(groups, groupOutbounds(label, members)...)
+		dnsServers = append(dnsServers, dohServer(dnsRemote, "dns-"+label, label))
+		auto := label + AutoSuffix
+		var mn []string
+		for _, s := range members {
+			mn = append(mn, s.Name)
+		}
+		stateGroups = append(stateGroups, Group{Tag: label, Auto: &auto, Services: []string{}, Servers: len(members), Members: mn})
+		made[label] = len(stateGroups) - 1
+		return made[label]
+	}
+
+	// пары «сервисы → цель»
 	for _, pair := range st.Pairs {
-		label := targetLabel(pair.Target)
+		label := targetLabel(pair.Target, subs)
 		members := targetMembers(pair.Target, servers)
 		var siteSets, ipSets []any
 		for _, sid := range pair.Services {
@@ -207,19 +258,7 @@ func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret 
 			stateGroups = append(stateGroups, Group{Tag: label, Services: names, Members: []string{}})
 			continue
 		}
-		idx, ok := made[label]
-		if !ok {
-			groups = append(groups, groupOutbounds(label, members)...)
-			dnsServers = append(dnsServers, dohServer(dnsRemote, "dns-"+label, label))
-			auto := label + AutoSuffix
-			var mn []string
-			for _, s := range members {
-				mn = append(mn, s.Name)
-			}
-			stateGroups = append(stateGroups, Group{Tag: label, Auto: &auto, Services: []string{}, Servers: len(members), Members: mn})
-			idx = len(stateGroups) - 1
-			made[label] = idx
-		}
+		idx := ensureGroup(label, members)
 		stateGroups[idx].Services = append(stateGroups[idx].Services, names...)
 		m := cloneObj(matchRoute)
 		m["outbound"] = label
@@ -231,10 +270,10 @@ func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret 
 		}
 	}
 
-	// российские сайты
+	// российские сайты: списки «напрямую» провайдера выбранной подписки
 	var directSite, directIP []any
-	if st.RuSource == "provider" && prov != nil {
-		for _, p := range r.providerRuleSets(prov) {
+	if ruSub != nil {
+		for _, p := range r.providerRuleSets(ruSub.prov, ruSub.ID, ruSub.Label) {
 			tag := rs(RuleSet{File: p.tag}, p.path)
 			if p.kind == "site" {
 				directSite = append(directSite, tag)
@@ -242,9 +281,10 @@ func (r *run) buildConfig(st Settings, servers []*Server, prov Obj, clashSecret 
 				directIP = append(directIP, tag)
 			}
 		}
-	} else {
-		if st.RuSource == "provider" {
-			problems = append(problems, "профиль провайдера не найден — использую публичные списки")
+	}
+	if ruSub == nil {
+		if strings.HasPrefix(st.RuSource, "provider") {
+			problems = append(problems, "выбранная подписка не отдаёт профиль провайдера — использую публичные списки")
 		}
 		var blocked, blockedSites []any
 		for _, set := range publicRUBlocked {

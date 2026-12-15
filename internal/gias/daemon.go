@@ -109,6 +109,7 @@ type Daemon struct {
 	// сторож
 	lastRescue time.Time // последнее обновление из-за группы без связи (не чаще раза в 30 минут)
 	events     []Event   // для уведомлений gias watch
+	health     *health   // карантин серверов, которые не возят трафик
 }
 
 // Event — событие сторожа, о котором стоит уведомить пользователя.
@@ -179,8 +180,15 @@ func RunDaemon() error {
 	if err := platform.SecureDir(EtcDir); err != nil {
 		log.Printf("⚠️  права на %s: %v", EtcDir, err)
 	}
-	d := &Daemon{ks: platform.NewKillSwitch(), down: map[string]bool{}, misses: map[string]int{}}
-	d.core = core.New(func(line string) { log.Print("sing-box: " + line) })
+	d := &Daemon{ks: platform.NewKillSwitch(), down: map[string]bool{}, misses: map[string]int{}, health: newHealth()}
+	d.core = core.New(func(line string) {
+		log.Print("sing-box: " + line)
+		d.onSingBoxLine(line)
+	})
+	var delays map[string]core.Delay
+	if readJSON(DelaysPath, &delays) {
+		d.core.SeedDelays(delays)
+	}
 	d.clash = clashClient{ClashSecret()}
 	tok, err := EnsureWebToken()
 	if err != nil {
@@ -213,6 +221,7 @@ func RunDaemon() error {
 			log.Print("gias: остановка")
 		case err = <-errc:
 		}
+		d.saveDelays()
 		d.core.Stop() // kill switch остаётся: без службы трафик мимо VPN не уходит
 		return err
 	})
@@ -316,6 +325,7 @@ func (d *Daemon) startUpdate(title string, opts UpdateOpts) (*Job, error) {
 // после перезапуска первые замеры ещё не готовы, а одиночный сбой — не повод для тревоги.
 func (d *Daemon) watchGroups() {
 	for range time.Tick(60 * time.Second) {
+		d.saveDelays()
 		st, ok := LoadState()
 		if !ok || !d.core.Running() {
 			continue
@@ -346,6 +356,13 @@ func (d *Daemon) watchGroups() {
 		if len(newlyDown) > 0 {
 			d.rescue(newlyDown)
 		}
+	}
+}
+
+// saveDelays — запомнить замеры серверов до следующего запуска службы.
+func (d *Daemon) saveDelays() {
+	if m := d.core.Delays(); len(m) > 0 {
+		writeJSON(DelaysPath, m, 0o600)
 	}
 }
 
@@ -401,7 +418,7 @@ func (d *Daemon) checkExits() {
 	want := map[string]string{} // группа → страна
 	for _, pair := range set.Pairs {
 		if pair.Target.Type == "country" {
-			want[targetLabel(pair.Target)] = strings.ToUpper(pair.Target.Value)
+			want[targetLabel(pair.Target, st.Subs)] = strings.ToUpper(pair.Target.Value)
 		}
 	}
 	var wrong []string
@@ -574,8 +591,16 @@ func (d *Daemon) recoveryInfo() map[string]any {
 		cfgErr = d.core.LastError()
 	}
 	var sub any
-	if t := mtime(SubCachePath); t != 0 {
-		sub = t
+	if set, err := LoadSettings(); err == nil { // самая свежая сохранённая копия подписок
+		var newest int64
+		for _, x := range set.Subscriptions {
+			if t := mtime(subCachePath(x.ID)); t > newest {
+				newest = t
+			}
+		}
+		if newest != 0 {
+			sub = newest
+		}
 	}
 	var al any
 	if a := readAlert(); a != nil {

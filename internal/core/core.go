@@ -16,6 +16,7 @@ import (
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/include"
@@ -106,6 +107,11 @@ type Core struct {
 	started time.Time
 	lastErr string
 	log     ring
+	history *urltest.HistoryStorage // замеры автовыбора работающего экземпляра
+	seed    map[string]Delay        // замеры для следующего запуска (SeedDelays, перезапуск)
+
+	qmu  sync.Mutex
+	quar map[string]time.Time // карантин: сервер → до какого времени (переживает перезапуск sing-box)
 }
 
 func New(tee func(string)) *Core { return &Core{log: ring{tee: tee}} }
@@ -116,6 +122,10 @@ func (c *Core) Start(cfg []byte) error {
 	defer c.mu.Unlock()
 	c.stopLocked()
 	ctx, cancel := context.WithCancel(baseContext())
+	// своё хранилище замеров: через него ставится карантин серверов
+	history := urltest.NewHistoryStorage()
+	seedHistory(history, c.seed) // последние известные замеры: сразу выбрать лучший сервер
+	ctx = service.ContextWithPtr(ctx, history)
 	opts, err := parse(ctx, cfg)
 	if err == nil {
 		var inst *box.Box
@@ -124,8 +134,11 @@ func (c *Core) Start(cfg []byte) error {
 			if err = inst.Start(); err != nil {
 				inst.Close()
 			} else {
-				c.inst, c.cancel, c.started, c.lastErr = inst, cancel, time.Now(), ""
+				c.inst, c.cancel, c.started, c.lastErr, c.history = inst, cancel, time.Now(), "", history
 				c.log.add("gias: sing-box " + Version() + " запущен")
+				go c.guardQuarantine(ctx, history)
+				// карантин, назначенный до перезапуска, действует и в новом экземпляре
+				go c.applyQuarantine()
 				return nil
 			}
 		}
@@ -138,9 +151,10 @@ func (c *Core) Start(cfg []byte) error {
 
 func (c *Core) stopLocked() {
 	if c.inst != nil {
+		c.seed = c.delaysLocked() // следующему запуску — замеры этого
 		c.inst.Close()
 		c.cancel()
-		c.inst, c.cancel = nil, nil
+		c.inst, c.cancel, c.history = nil, nil, nil
 		c.log.add("gias: sing-box остановлен")
 	}
 }

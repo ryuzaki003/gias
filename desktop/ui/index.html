@@ -23,7 +23,10 @@
 <main>
   <h1 id="title">gias: нет связи со службой</h1>
   <p id="err"></p>
-  <p>Окно — только экран. VPN, kill switch и обновления работают в службе gias на этом компьютере.</p>
+  <div id="upd" hidden>
+    <p>Служба gias работает своей копией программы, и замена gias.app её не обновляет. Обновите её: система спросит пароль администратора, VPN прервётся на несколько секунд. Настройки и подписка сохранятся.</p>
+  </div>
+  <p id="about">Окно — только экран. VPN, kill switch и обновления работают в службе gias на этом компьютере.</p>
   <div id="install" hidden>
     <p>Если gias только что установлен или служба повреждена, установите её заново. Система спросит пароль администратора — службе нужны права, чтобы управлять сетью. Настройки и подписка сохранятся.</p>
   </div>
@@ -55,6 +58,15 @@ sudo gias killswitch off                            — интернет без 
 };
 $("hints").textContent = HINTS[G.os] || HINTS.linux;
 if (G.canInstall) { $("install").hidden = false; $("installBtn").hidden = false; }
+if (G.outdated) {
+  $("title").textContent = "gias: служба устарела";
+  $("err").textContent = `Служба — версия ${G.outdated.service}, окно — ${G.outdated.app}.`;
+  ["install", "about", "hints"].forEach(id => $(id).hidden = true);
+  $("upd").hidden = false;
+  $("installBtn").hidden = false;
+  $("installBtn").textContent = "Обновить службу";
+  $("retryBtn").textContent = "Продолжить со старой службой";
+}
 
 async function run(btn, work, busyText) {
   const all = [$("installBtn"), $("retryBtn")];
@@ -69,7 +81,9 @@ $("retryBtn").onclick = () => run($("retryBtn"), () => invoke("retry"), "Под�
 $("installBtn").onclick = () => run($("installBtn"), async () => {
   await invoke("install_service");
   await invoke("retry");
-}, "Устанавливаю… подтвердите запрос системы");
+}, G.outdated ? "Обновляю… подтвердите запрос системы" : "Устанавливаю… подтвердите запрос системы");
+// служба устарела: сразу спросить пароль; отменили — остаются кнопки
+if (G.outdated) $("installBtn").click();
 </script>
 </body>
 </html>

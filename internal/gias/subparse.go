@@ -26,6 +26,7 @@ type Server struct {
 	Country  string   `json:"country"` // итоговая страна
 	InPool   bool     `json:"in_pool"`
 	Excluded []string `json:"excluded"`
+	Source   string   `json:"source"` // ID подписки или OwnSource
 	Outbound Obj      `json:"-"`
 	Key      string   `json:"-"`
 }

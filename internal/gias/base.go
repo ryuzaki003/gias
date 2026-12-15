@@ -26,10 +26,11 @@ var (
 	WebTokenPath     = EtcDir + "/web-token"
 	StatePath        = StateDir + "/state.json" // читается без прав: watch, status
 	ProbeCachePath   = StateDir + "/probe-cache.json"
-	SubCachePath     = StateDir + "/subscription.raw"
-	ProviderPath     = StateDir + "/provider-routing.json"
-	ConfigPath       = StateDir + "/sing-box.json" // конфиг встроенного sing-box (секрет clash API)
+	SubCachePath     = StateDir + "/subscription.raw"      // копия подписки LegacySubID
+	ProviderPath     = StateDir + "/provider-routing.json" // профиль провайдера LegacySubID
+	ConfigPath       = StateDir + "/sing-box.json"         // конфиг встроенного sing-box (секрет clash API)
 	AlertPath        = StateDir + "/alert.json"
+	DelaysPath       = StateDir + "/delays.json" // последние замеры серверов: после запуска сразу лучший сервер
 	// VPNOffPath — метка «VPN выключен пользователем»: служба работает, но туннель и kill switch
 	// не поднимает, в том числе после перезагрузки. Отдельный файл, а не поле настроек,
 	// чтобы сохранение настроек из открытой раньше страницы его не сбросило.
@@ -221,3 +222,15 @@ func MachineHWID() string {
 	h := sha256.Sum256(append([]byte(HWIDSalt), platform.MachineID()...))
 	return hex.EncodeToString(h[:])[:16]
 }
+
+// subFile — имя файла подписки id: у перенесённой из старых настроек (LegacySubID) — прежнее,
+// чтобы её сохранённые копии продолжали работать.
+func subFile(id, base, ext string) string {
+	if id == LegacySubID {
+		return base + ext
+	}
+	return base + "-" + id + ext
+}
+
+func subCachePath(id string) string { return StateDir + "/" + subFile(id, "subscription", ".raw") }
+func providerPath(id string) string { return StateDir + "/" + subFile(id, "provider-routing", ".json") }

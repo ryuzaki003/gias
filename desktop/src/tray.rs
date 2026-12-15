@@ -2,7 +2,7 @@
 // и слежение за службой с уведомлениями — то, что на Linux делает `gias watch`.
 
 use std::collections::HashSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -79,7 +79,7 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
-/// Слежение за службой: раз в 15 секунд — состояние; уведомление, когда что-то сломалось
+/// Слежение за службой: раз в 15 секунд — состояние, раз в 3 — события; уведомление, когда что-то сломалось
 /// или починилось. Первая проверка ничего не сообщает о старом — только запоминает.
 fn watch(app: AppHandle, status: MenuItem<tauri::Wry>, toggle: MenuItem<tauri::Wry>) {
     let mut first = true;
@@ -88,7 +88,17 @@ fn watch(app: AppHandle, status: MenuItem<tauri::Wry>, toggle: MenuItem<tauri::W
     let mut down: HashSet<String> = HashSet::new();
     let mut event_seen: i64 = 0;
     let mut alert_seen: i64 = 0;
+    // события — каждые 3 секунды (уведомление не должно отставать от окна), полное состояние — раз в 15
+    let mut last_full: Option<Instant> = None;
     loop {
+        if last_full.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+            if let Ok(r) = api("GET", "/api/events", None) {
+                show_events(&app, &r["events"], &mut event_seen, false);
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            continue;
+        }
+        last_full = Some(Instant::now());
         match api("GET", "/api/status", None) {
             Err(e) => {
                 if !svc_down && !first {
@@ -152,16 +162,8 @@ fn watch(app: AppHandle, status: MenuItem<tauri::Wry>, toggle: MenuItem<tauri::W
                 }
                 down = now;
 
-                // события сторожа службы: замена сервера, срочное обновление подписки
-                for e in s["events"].as_array().into_iter().flatten() {
-                    let ts = e["ts"].as_i64().unwrap_or(0);
-                    if ts > event_seen {
-                        if !first {
-                            notify(&app, e["title"].as_str().unwrap_or("gias"), e["text"].as_str().unwrap_or(""));
-                        }
-                        event_seen = ts;
-                    }
-                }
+                // события сторожа службы: карантин и замена сервера, срочное обновление подписки
+                show_events(&app, &s["events"], &mut event_seen, first);
 
                 // тревога: sing-box не запускается с конфигом
                 if let Ok(r) = api("GET", "/api/recovery", None) {
@@ -177,7 +179,20 @@ fn watch(app: AppHandle, status: MenuItem<tauri::Wry>, toggle: MenuItem<tauri::W
             }
         }
         first = false;
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+/// Уведомить о новых событиях сторожа (first — при запуске только запомнить, не показывать).
+fn show_events(app: &AppHandle, list: &serde_json::Value, seen: &mut i64, first: bool) {
+    for e in list.as_array().into_iter().flatten() {
+        let ts = e["ts"].as_i64().unwrap_or(0);
+        if ts > *seen {
+            if !first {
+                notify(app, e["title"].as_str().unwrap_or("gias"), e["text"].as_str().unwrap_or(""));
+            }
+            *seen = ts;
+        }
     }
 }
 

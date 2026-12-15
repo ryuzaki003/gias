@@ -385,12 +385,9 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
 
       <div class="grid">
         <div class="card">
-          <h3><span class="pc">♛</span>Подписка</h3>
-          <div class="big" id="subTitle">—</div>
-          <div class="bar"><div id="subBar" style="width:0"></div></div>
+          <h3><span class="pc">♛</span>Подписки</h3>
+          <div id="subList"><div class="big">—</div></div>
           <dl class="kv">
-            <dt>Трафик</dt><dd id="subTraffic">—</dd>
-            <dt>Действует до</dt><dd id="subExpire">—</dd>
             <dt>Российские сайты</dt><dd id="subRu">—</dd>
           </dl>
         </div>
@@ -453,7 +450,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
       <div class="card">
         <div class="tbl-wrap">
           <table>
-            <thead><tr><th>Сервер</th><th>Флаг → выход</th><th>Задержка</th><th>Общий пул</th><th>Группы</th></tr></thead>
+            <thead><tr><th>Сервер</th><th>Флаг → выход</th><th>Задержка</th><th>Общий пул</th><th>Источник и группы</th></tr></thead>
             <tbody id="srvBody"><tr><td colspan="5" class="empty">загрузка…</td></tr></tbody>
           </table>
         </div>
@@ -489,17 +486,24 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
 
       <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))">
         <div class="card">
-          <h3><span class="pc">♛</span>Подписка</h3>
-          <label class="f"><span>Ссылка на подписку</span><input type="url" id="sUrl" spellcheck="false"></label>
-          <label class="f"><span>User-Agent</span><input type="text" id="sUa" spellcheck="false"><small>От него зависит формат ответа сервера подписки</small></label>
-          <label class="sw"><span class="t">Отправлять ID устройства (HWID)<small>Нужно для подписок с лимитом устройств</small></span><input type="checkbox" id="sHwidOn"><i></i></label>
-          <label class="f" style="margin-top:10px"><span>HWID</span><input type="text" id="sHwid" spellcheck="false"><small id="sHwidHint"></small></label>
+          <h3><span class="pc">♛</span>Подписки</h3>
+          <p class="dim" style="margin:-4px 0 10px">Серверы всех подписок попадают в общую группу «🌍 Все». Каждую подписку можно выбрать целью пары — тогда сервисы пары идут только через её серверы. Чьи списки российских сайтов использовать — в «Маршрутизации».</p>
+          <div id="subsBox"></div>
+          <button class="btn gold" id="addSub">+ Добавить подписку</button>
+          <small class="dim" id="sHwidHint" style="display:block;margin-top:8px"></small>
+        </div>
+
+        <div class="card">
+          <h3><span class="pc">♟</span>Свои серверы</h3>
+          <label class="f"><span>Ссылки по одной в строке: vless://, vmess://, trojan://, ss://, hysteria2://, tuic://…</span>
+            <textarea id="sServers" rows="6" spellcheck="false" placeholder="vless://…#Мой сервер"></textarea>
+            <small>Название — после #. Серверы попадают в общую группу и в группу «📌 Свои серверы».</small></label>
         </div>
 
         <div class="card">
           <h3><span class="pc">♜</span>Маршрутизация</h3>
           <label class="f"><span>Списки российских сайтов (напрямую)</span>
-            <select id="sRu"><option value="provider">Списки провайдера</option><option value="public">Публичные (runetfreedom)</option></select>
+            <select id="sRu"></select>
             <small id="sRuHint"></small>
           </label>
           <label class="sw"><span class="t">Блокировать рекламу</span><input type="checkbox" id="sAds"><i></i></label>
@@ -523,7 +527,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
           <div class="note" id="poolSum"></div>
           <div class="f"><span>Страны — где сервер на самом деле выходит в интернет. Белые используются; нажмите, чтобы исключить или вернуть</span><div class="ccs" id="exCc"></div></div>
           <div class="f"><span>Не использовать серверы, в названии которых есть</span><div id="exNames"></div>
-            <div class="row" style="margin-top:6px"><input type="text" id="exNameIn" placeholder="слово из названия, например БАНКИ" style="max-width:260px"><button class="btn sm" id="exNameAdd">Добавить</button></div></div>
+            <div class="row" style="margin-top:6px"><input type="text" id="exNameIn" placeholder="слово из названия, например Brazil" style="max-width:260px"><button class="btn sm" id="exNameAdd">Добавить</button></div></div>
         </div>
         <div class="card">
           <h3><span class="pc">♝</span>DNS</h3>
@@ -689,16 +693,21 @@ async function loadStatus() {
   }
 
   $("#helpBtn").style.display = hero.classList.contains("ok") || off ? "none" : "";
-  const info = s.info || {}, ui = info.userinfo || {};
-  $("#subTitle").innerHTML = escE(info.title || "—");
-  const used = (ui.upload || 0) + (ui.download || 0);
-  $("#subBar").style.width = ui.total ? Math.min(100, used / ui.total * 100).toFixed(1) + "%" : "0";
-  $("#subTraffic").textContent = ui.total ? `${bytes(used)} из ${bytes(ui.total)}` : bytes(used);
-  if (ui.expire) {
-    const days = Math.ceil((ui.expire - s.now) / 86400);
-    $("#subExpire").innerHTML = `${esc(new Date(ui.expire * 1000).toLocaleDateString("ru-RU"))} <span class="${days <= 3 ? "d-bad" : days <= 7 ? "d-mid" : "dim"}">(${days} дн.)</span>`;
-  } else $("#subExpire").textContent = "—";
-  $("#subRu").textContent = s.ru_source === "provider" ? "списки провайдера" : "публичные списки";
+  // подписки: у каждой своё название, трафик, срок (до нескольких подписок — одна, как раньше)
+  const subs = s.subs && s.subs.length ? s.subs : (s.info && s.info.title ? [{label: s.info.title, info: s.info, servers: 0}] : []);
+  $("#subList").innerHTML = subs.length ? subs.map(x => {
+    const ui = (x.info || {}).userinfo || {}, used = (ui.upload || 0) + (ui.download || 0);
+    let exp = "—";
+    if (ui.expire) {
+      const days = Math.ceil((ui.expire - s.now) / 86400);
+      exp = `${esc(new Date(ui.expire * 1000).toLocaleDateString("ru-RU"))} <span class="${days <= 3 ? "d-bad" : days <= 7 ? "d-mid" : "dim"}">(${days} дн.)</span>`;
+    }
+    return `<div style="margin-bottom:12px"><div class="big">${escE(x.label || "—")}</div>
+      ${x.error ? `<div class="d-bad">не скачалась: ${esc(x.error)}</div>` : ""}
+      <div class="bar"><div style="width:${ui.total ? Math.min(100, used / ui.total * 100).toFixed(1) : 0}%"></div></div>
+      <dl class="kv"><dt>Трафик</dt><dd>${ui.total ? `${bytes(used)} из ${bytes(ui.total)}` : bytes(used)}</dd><dt>Действует до</dt><dd>${exp}</dd></dl></div>`;
+  }).join("") : `<div class="big">—</div>`;
+  $("#subRu").textContent = (s.ru_source || "").startsWith("provider") ? "списки провайдера" + (s.ru_label ? " — " + s.ru_label : "") : "публичные списки";
 
   $("#svcSb").innerHTML = svcPill(sv["sing-box"]);
   $("#svcTun").innerHTML = sv.tun ? `<span class="pill ok">поднят</span>` : `<span class="pill bad">нет</span>`;
@@ -721,7 +730,10 @@ async function loadStatus() {
   if (tr) lastTr = {...tr, now: s.now};
 
   const gb = $("#groupsBody");
-  if (!s.groups.length) gb.innerHTML = `<tr><td colspan="5" class="empty">нет данных — выполните настройку</td></tr>`;
+  // таблица перерисовывается каждые 2 с — пока человек выбирает сервер, её не трогаем,
+  // иначе открытый список пересоздаётся и сворачивается
+  if (Date.now() - groupsPicking < 15000) {}
+  else if (!s.groups.length) gb.innerHTML = `<tr><td colspan="5" class="empty">нет данных — выполните настройку</td></tr>`;
   else gb.innerHTML = s.groups.map((g, i) => {
     const cur = g.current ? escE(g.current) : (g.servers ? "—" : `<span class="d-bad">нет серверов</span>`);
     const mode = g.mode === "manual" ? `<span class="tag gold">вручную</span>` : g.mode === "auto" ? `<span class="tag">авто</span>` : "";
@@ -730,11 +742,12 @@ async function loadStatus() {
     return `<tr>
       <td><b>${escE(g.tag)}</b></td>
       <td class="muted">${esc(g.services.join(", "))}</td>
-      <td>${mode} ${cur}</td>
+      <td>${mode} ${cur}${g.bad ? `<div><span class="pill warn" title="${esc(g.bad)}">не возит трафик</span> <span class="dim">выберите другой сервер или «Авто»</span></div>` : ""}</td>
       <td class="num"><span class="${delayCls(g.delay)}"${delayTip(g.delay)}>${delayTxt(g.delay) + (g.delay >= 600 ? " ⚠" : "")}</span></td>
       <td style="min-width:220px">${g.auto ? `<select data-group="${i}">${opts}</select>` : ""}</td></tr>`;
   }).join("");
   $$("select[data-group]", gb).forEach(sel => sel.onchange = async () => {
+    groupsPicking = 0;
     const g = s.groups[+sel.dataset.group];
     try {
       await api("/api/select", {group: g.tag, server: sel.value});
@@ -746,6 +759,16 @@ async function loadStatus() {
   $("#problemsCard").style.display = s.problems.length ? "" : "none";
   $("#problems").innerHTML = s.problems.map(p => `<div class="note">${escE(p)}</div>`).join("");
   jobIndicator(s.job);
+}
+
+// когда человек начал выбирать сервер в таблице групп (0 — не выбирает). Сброс — по выбору
+// или через 15 с: по уходу фокуса нельзя, некоторые движки снимают его, пока список открыт
+let groupsPicking = 0;
+{
+  const gb = $("#groupsBody");
+  const hold = e => { if (e.target.matches("select[data-group]")) groupsPicking = Date.now(); };
+  gb.addEventListener("pointerdown", hold);
+  gb.addEventListener("focusin", hold);
 }
 
 /* ---------- действия ---------- */
@@ -795,7 +818,7 @@ $("#obGo").onclick = async () => {
   if (!/^https?:\/\/\S+$/.test(url)) { toast("Нужна ссылка", "Вставьте ссылку на подписку целиком, она начинается с https://", "bad"); return; }
   const b = $("#obGo"); b.disabled = true; b.textContent = "Подключаю…";
   try {
-    const r = await api("/api/settings", {settings: {subscription: {url}}, apply: true});
+    const r = await api("/api/settings", {settings: {subscriptions: [newSub(url)]}, apply: true});
     toast("Подписка задана", "Скачиваю серверы и включаю VPN — ход виден в «Журнале»", "ok");
     if (r.job) followJob();
     tick(true);
@@ -818,15 +841,27 @@ async function loadServers() {
 }
 function renderServers() {
   const q = $("#srvQ").value.trim().toLowerCase();
-  const rows = SERVERS.filter(s => !q || [s.name, s.exit, s.flag, ...(s.groups || [])].join(" ").toLowerCase().includes(q));
+  const rows = SERVERS.filter(s => !q || [s.name, s.exit, s.flag, s.source_label || "", ...(s.groups || [])].join(" ").toLowerCase().includes(q));
   $("#srvBody").innerHTML = rows.length ? rows.map(s => {
     const mism = s.flag && s.exit && s.flag !== s.exit;
     const route = `${escE(s.flag_emoji || "·")} ${esc(s.flag || "—")} → ${escE(s.exit_emoji || "")} <b class="${mism ? "d-mid" : ""}">${esc(s.exit || "?")}</b>${s.warp ? ' <span class="tag">WARP</span>' : ""}`;
     const pool = s.in_pool ? `<span class="pill ok">в пуле</span>` : `<span class="pill mute" title="${esc((s.excluded || []).join("; "))}">${esc((s.excluded || []).join("; "))}</span>`;
-    return `<tr><td>${escE(s.name)}${s.alive === false && !s.delay ? ' <span class="dim">(не ответил при проверке)</span>' : ""}</td><td>${route}</td>
+    const qu = s.quarantine ? `<div style="margin-top:4px"><span class="pill warn" title="${esc(s.quarantine.reason || "")}">карантин до ${new Date(s.quarantine.until * 1000).toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"})}</span>
+      <button class="btn sm" data-release="${esc(s.name)}" title="Вернуть сервер в автовыбор сейчас">снять</button>
+      ${s.quarantine.reason ? `<div class="dim">${esc(s.quarantine.reason)}</div>` : ""}</div>` : "";
+    const bad = s.bad ? `<div style="margin-top:4px"><span class="pill warn">не возит трафик</span> <span class="dim">выбран вручную: ${esc(s.bad)}</span></div>` : "";
+    return `<tr><td>${escE(s.name)}${s.alive === false && !s.delay && !s.quarantine ? ' <span class="dim">(не ответил при проверке)</span>' : ""}${qu}${bad}</td><td>${route}</td>
       <td class="num"><span class="${delayCls(s.delay)}"${delayTip(s.delay)}>${delayTxt(s.delay) + (s.delay >= 600 ? " ⚠" : "")}</span></td><td>${pool}</td>
-      <td>${(s.groups || []).map(g => `<span class="tag">${escE(g)}</span>`).join("")}</td></tr>`;
+      <td>${s.source_label ? `<span class="tag gold">${escE(s.source_label)}</span>` : ""}${(s.groups || []).map(g => `<span class="tag">${escE(g)}</span>`).join("")}</td></tr>`;
   }).join("") : `<tr><td colspan="5" class="empty">ничего не найдено</td></tr>`;
+  $$("button[data-release]", $("#srvBody")).forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api("/api/release", {server: b.dataset.release});
+      toast("Карантин снят", `${b.dataset.release} вернётся в автовыбор после ближайшего замера`, "ok");
+      loadServers();
+    } catch (e) { toast("Ошибка", e.message, "bad"); b.disabled = false; }
+  });
 }
 $("#srvQ").oninput = renderServers;
 
@@ -860,24 +895,81 @@ async function loadSettings(force) {
 function markDirty() { dirty = true; }
 function renderSettings() {
   const s = SET;
-  $("#sUrl").value = s.subscription.url; $("#sUa").value = s.subscription.user_agent;
-  $("#sHwidOn").checked = s.subscription.send_hwid; $("#sHwid").value = s.subscription.hwid;
-  $("#sHwidHint").textContent = `auto = ${META.hwid_auto} (из /etc/machine-id). Смена HWID займёт новый слот в подписке.`;
-  $("#sRu").value = s.ru_source;
-  $("#sRu").options[0].disabled = !META.provider;
-  $("#sRuHint").textContent = META.provider ? "Провайдер отдаёт свой профиль маршрутизации" : "Провайдер не отдаёт профиль — доступны только публичные списки";
+  $("#sHwidHint").textContent = `HWID auto = ${META.hwid_auto} (из идентификатора компьютера). Смена HWID займёт новый слот в подписке.`;
+  $("#sServers").value = s.servers.join("\n");
+  renderSubs();
+  // источник списков: провайдер одной из подписок (подписано, какой) или публичные
+  const provs = (META.subs || []).filter(x => x.provider);
+  $("#sRu").innerHTML = provs.map(x => `<option value="provider:${esc(x.id)}">Списки провайдера — ${esc(x.label)}</option>`).join("")
+    + `<option value="public">Публичные (runetfreedom)</option>`;
+  let ru = s.ru_source;
+  if (ru === "provider" || (ru.startsWith("provider:") && !provs.some(x => "provider:" + x.id === ru))) ru = provs.length ? "provider:" + provs[0].id : "public";
+  $("#sRu").value = ru;
+  $("#sRuHint").textContent = provs.length ? "Из профиля выбранной подписки берутся и списки сайтов «напрямую», и DNS" : "Ни один провайдер не отдаёт профиль — доступны только публичные списки";
   $("#sAds").checked = s.block_ads; $("#sAm").checked = s.apple_microsoft_direct; $("#sProbe").checked = s.probe; $("#sV6").checked = s.ipv6;
   $("#sDnsD").value = s.dns.direct; $("#sDnsR").value = s.dns.remote;
   renderExcl(); renderPairs();
 }
 function bindSettingInputs() {
-  const m = [["#sUrl", v => SET.subscription.url = v], ["#sUa", v => SET.subscription.user_agent = v], ["#sHwid", v => SET.subscription.hwid = v],
-             ["#sDnsD", v => SET.dns.direct = v], ["#sDnsR", v => SET.dns.remote = v], ["#sRu", v => SET.ru_source = v]];
+  $("#sServers").addEventListener("input", e => { SET.servers = e.target.value.split("\n").map(x => x.trim()).filter(Boolean); markDirty(); });
+  const m = [["#sDnsD", v => SET.dns.direct = v], ["#sDnsR", v => SET.dns.remote = v], ["#sRu", v => { SET.ru_source = v; renderSubs(); }]];
   m.forEach(([sel, f]) => $(sel).addEventListener("input", e => { f(e.target.value.trim()); markDirty(); }));
-  [["#sHwidOn", v => SET.subscription.send_hwid = v], ["#sAds", v => SET.block_ads = v], ["#sAm", v => SET.apple_microsoft_direct = v],
+  [["#sAds", v => SET.block_ads = v], ["#sAm", v => SET.apple_microsoft_direct = v],
    ["#sProbe", v => SET.probe = v], ["#sV6", v => SET.ipv6 = v]].forEach(([sel, f]) => $(sel).addEventListener("change", e => { f(e.target.checked); markDirty(); }));
 }
-const REGION = (() => { try { return new Intl.DisplayNames(["ru"], {type: "region"}); } catch { return null; } })();
+// новая подписка — как NewSubscription в службе
+function newSub(url) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(16).padStart(2, "0")).join("");
+  return {id, url, user_agent: "v2rayN/7.10.5", send_hwid: true, hwid: "auto"};
+}
+const subInfo = id => (META.subs || []).find(x => x.id === id);
+const provList = l => l.map(x => x.replace(/^geo(site|ip):/, "")).join(", ");
+function renderSubs() {
+  const box = $("#subsBox");
+  if (!SET.subscriptions.length) { box.innerHTML = `<div class="empty">Подписок нет${SET.servers.length ? " — работают только свои серверы" : ""}</div>`; return; }
+  box.innerHTML = SET.subscriptions.map((x, i) => {
+    const inf = subInfo(x.id);
+    let state = `<span class="dim">появится после сохранения</span>`;
+    if (inf) {
+      state = inf.error ? `<span class="d-bad">не скачалась: ${esc(inf.error)}</span>` : `<span class="dim">серверов: ${inf.servers}${inf.info.from_cache ? ", из сохранённой копии" : ""}</span>`;
+      const p = inf.provider;
+      const used = SET.ru_source === "provider:" + x.id || SET.ru_source === "provider" && (META.subs || []).find(y => y.provider) === inf;
+      state += `<div class="dim" style="margin-top:4px">` + (p
+        ? `Списки провайдера (напрямую): ${esc(provList(p.direct)) || "пусто"}${used ? ` <span class="tag gold">выбраны в «Маршрутизации»</span>` : ""}`
+        : "Профиль маршрутизации провайдер не отдаёт") + `</div>`;
+    }
+    return `<div class="pair" data-si="${i}">
+      <div class="pair-h"><b>${inf ? escE(inf.label) : "Новая подписка"}</b><button class="btn sm" data-delsub>Удалить</button></div>
+      <div style="margin:-4px 0 8px">${state}</div>
+      <label class="f"><span>Ссылка на подписку</span><input type="url" data-sf="url" value="${esc(x.url)}" spellcheck="false" placeholder="https://…"></label>
+      <div class="cols">
+        <label class="f"><span>User-Agent</span><input type="text" data-sf="user_agent" value="${esc(x.user_agent)}" spellcheck="false"><small>От него зависит формат ответа</small></label>
+        <label class="f"><span>HWID</span><input type="text" data-sf="hwid" value="${esc(x.hwid)}" spellcheck="false"></label>
+      </div>
+      <label class="sw"><span class="t">Отправлять ID устройства (HWID)<small>Нужно для подписок с лимитом устройств</small></span><input type="checkbox" data-sf="send_hwid"${x.send_hwid ? " checked" : ""}><i></i></label>
+    </div>`;
+  }).join("");
+  $$("[data-si]", box).forEach(el => {
+    const x = SET.subscriptions[+el.dataset.si];
+    $$("input[data-sf]", el).forEach(inp => inp.addEventListener(inp.type === "checkbox" ? "change" : "input", () => {
+      x[inp.dataset.sf] = inp.type === "checkbox" ? inp.checked : inp.value.trim(); markDirty();
+    }));
+    $("[data-delsub]", el).onclick = () => {
+      const inf = subInfo(x.id), name = inf ? inf.label : (x.url || "новую подписку");
+      if (!confirm(`Удалить подписку «${name}»? Её серверы пропадут после «Сохранить и применить».`)) return;
+      SET.subscriptions.splice(+el.dataset.si, 1);
+      SET.pairs = SET.pairs.filter(p => !(p.target.type === "sub" && p.target.value === x.id));
+      markDirty(); renderSubs(); renderPairs();
+    };
+  });
+}
+$("#addSub").onclick = () => {
+  SET.subscriptions.push(newSub(""));
+  markDirty(); renderSubs();
+  const inp = $$("#subsBox input[data-sf=url]").pop(); if (inp) inp.focus();
+};
+// страны — по-английски, как их пишут провайдеры в названиях серверов (Brazil, Germany)
+const REGION = (() => { try { return new Intl.DisplayNames(["en"], {type: "region"}); } catch { return null; } })();
 const ccName = cc => { try { return REGION ? REGION.of(cc) : cc; } catch { return cc; } };
 const plural = (n, one, few, many) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many; };
 const srv = n => `${n} ${plural(n, "сервер", "сервера", "серверов")}`;
@@ -922,6 +1014,7 @@ function targetOptions(t) {
   let known = false;
   const opt = (val, label) => { const sel = val === cur; if (sel) known = true; return `<option value="${esc(val)}"${sel ? " selected" : ""}>${esc(label)}</option>`; };
   let h = `<optgroup label="Страны (по реальному выходу)">` + T.countries.map(c => opt("country:" + c.cc, `${c.flag} ${c.cc} — серверов: ${c.count}`)).join("") + `</optgroup>`;
+  if ((T.sources || []).length) h += `<optgroup label="Подписки и свои серверы">` + T.sources.map(x => opt("sub:" + x.id, `${x.label} — серверов: ${x.count}`)).join("") + `</optgroup>`;
   if (T.special.length) h += `<optgroup label="Особые серверы (вне общего пула)">` + T.special.map(n => opt("name:" + n, "★ " + n)).join("") + `</optgroup>`;
   const custom = !known && t.value;
   h += `<optgroup label="Другое"><option value="custom"${custom ? " selected" : ""}>Свой фильтр по названию сервера…</option></optgroup>`;
@@ -930,6 +1023,7 @@ function targetOptions(t) {
 function matchCount(t) {
   const T = META.targets;
   if (t.type === "country") return (T.countries.find(c => c.cc === t.value) || {}).count || 0;
+  if (t.type === "sub") return ((T.sources || []).find(x => x.id === t.value) || {}).count || 0;
   return T.servers.filter(n => n.toLowerCase().includes((t.value || "").toLowerCase())).length;
 }
 function renderPairs() {

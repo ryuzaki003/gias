@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gias/internal/core"
 )
 
 // ---------------------------------------------------------------- API sing-box (clash)
@@ -67,12 +69,17 @@ func (c clashClient) proxies() (map[string]proxyInfo, error) {
 	return r.Proxies, err
 }
 
+// lastDelay — последний замер сервера; nil — замера нет (не ответил) или сервер в карантине
+// (у него замер-заглушка core.QuarantineDelay, а не настоящая задержка).
 func lastDelay(p map[string]proxyInfo, name string) *int {
 	h := p[name].History
 	if len(h) == 0 {
 		return nil
 	}
 	d := h[len(h)-1].Delay
+	if d >= core.QuarantineDelay {
+		return nil
+	}
 	return &d
 }
 
@@ -101,6 +108,7 @@ type LiveGroup struct {
 	Mode    *string `json:"mode"` // auto | manual
 	Current *string `json:"current"`
 	Delay   *int    `json:"delay"`
+	Bad     string  `json:"bad,omitempty"` // выбран вручную и не возит трафик: почему
 }
 
 func groupsLive(st *State, p map[string]proxyInfo) []LiveGroup {
@@ -156,11 +164,12 @@ type connsResp struct {
 			ProcessPath   string `json:"processPath"`
 			Network       string `json:"network"`
 		} `json:"metadata"`
-		Chains      []string `json:"chains"`
-		Rule        string   `json:"rule"`
-		RulePayload string   `json:"rulePayload"`
-		Upload      int64    `json:"upload"`
-		Download    int64    `json:"download"`
+		Chains      []string  `json:"chains"`
+		Rule        string    `json:"rule"`
+		RulePayload string    `json:"rulePayload"`
+		Upload      int64     `json:"upload"`
+		Download    int64     `json:"download"`
+		Start       time.Time `json:"start"`
 	} `json:"connections"`
 	UploadTotal   int64 `json:"uploadTotal"`
 	DownloadTotal int64 `json:"downloadTotal"`

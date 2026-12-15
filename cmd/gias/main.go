@@ -18,7 +18,7 @@ const usage = `gias — VPN-подписка → встроенный sing-box %
 
 Команды:
   daemon                 служба: sing-box, kill switch, обновления, веб-интерфейс (запускает система)
-  setup <ссылка>         задать подписку и собрать конфиг (администратор)
+  setup <ссылка>         добавить подписку и собрать конфиг (администратор)
   update                 обновить подписку, списки и конфиг
       --no-probe         не проверять страны выхода
       --offline          ничего не качать: собрать из сохранённых копий
@@ -109,11 +109,19 @@ func cmdSetup(args []string) error {
 	if err != nil {
 		st = gias.DefaultSettings()
 	}
-	st.Subscription.URL = args[0]
-	if err := gias.SaveSettings(st); err != nil {
-		return err
+	added := true
+	for _, x := range st.Subscriptions {
+		added = added && x.URL != args[0]
 	}
-	out("→ ссылка сохранена в " + gias.SettingsPath)
+	if added {
+		st.Subscriptions = append(st.Subscriptions, gias.NewSubscription(args[0]))
+		if err := gias.SaveSettings(st); err != nil {
+			return err
+		}
+		out(fmt.Sprintf("→ подписка добавлена в %s (подписок: %d)", gias.SettingsPath, len(st.Subscriptions)))
+	} else {
+		out("→ такая подписка уже есть")
+	}
 	return runUpdate(gias.UpdateOpts{}, "update_full")
 }
 
@@ -556,7 +564,35 @@ func cmdWatch(args []string) error {
 	sbDown, svcDown := false, false
 	var alertSeen int64
 	var eventSeen int64
+	events := func(list []gias.Event) { // сторож службы: карантин и замена сервера, срочное обновление
+		for _, e := range list {
+			if e.TS > eventSeen {
+				if eventSeen != 0 {
+					notify(e.Title, e.Text, false)
+				}
+				eventSeen = e.TS
+			}
+		}
+		if eventSeen == 0 {
+			eventSeen = 1 // старые события при запуске не показывать
+		}
+	}
+	// события — каждые 3 секунды (уведомление не должно отставать от окна),
+	// полное состояние — раз в interval
+	const eventsEvery = 3 * time.Second
+	var lastFull time.Time
 	for {
+		if time.Since(lastFull) < time.Duration(*interval)*time.Second {
+			var ev struct {
+				Events []gias.Event `json:"events"`
+			}
+			if c.Get("/api/events", &ev) == nil {
+				events(ev.Events)
+			}
+			time.Sleep(eventsEvery)
+			continue
+		}
+		lastFull = time.Now()
 		var s status
 		if err := c.Get("/api/status", &s); err != nil {
 			if !svcDown {
@@ -582,17 +618,7 @@ func cmdWatch(args []string) error {
 				notify("sing-box снова работает", "VPN восстановлен", false)
 			}
 			sbDown = !up
-			for _, e := range s.Events { // сторож службы: замена сервера, срочное обновление
-				if e.TS > eventSeen {
-					if eventSeen != 0 {
-						notify(e.Title, e.Text, false)
-					}
-					eventSeen = e.TS
-				}
-			}
-			if eventSeen == 0 {
-				eventSeen = 1 // старые события при запуске не показывать
-			}
+			events(s.Events)
 			now := map[string]bool{}
 			for _, t := range s.Down {
 				now[t] = true
@@ -606,7 +632,7 @@ func cmdWatch(args []string) error {
 			}
 			down = now
 		}
-		time.Sleep(time.Duration(*interval) * time.Second)
+		time.Sleep(eventsEvery)
 	}
 }
 
