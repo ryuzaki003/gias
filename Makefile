@@ -7,7 +7,7 @@ LDFLAGS := -X 'github.com/sagernet/sing-box/constant.Version=$(SINGBOX)' -X 'gia
 GO      := CGO_ENABLED=0 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)"
 OUT     := build
 
-.PHONY: all linux windows darwin vet test clean
+.PHONY: all linux windows darwin dist-linux vet test clean
 all: linux
 
 linux:
@@ -25,6 +25,16 @@ darwin:
 	GOOS=darwin GOARCH=amd64 $(GO) -o $(OUT)/darwin-amd64/gias ./cmd/gias
 	mkdir -p $(SIDECAR) && cp $(OUT)/darwin-arm64/gias $(SIDECAR)/gias-aarch64-apple-darwin \
 		&& cp $(OUT)/darwin-amd64/gias $(SIDECAR)/gias-x86_64-apple-darwin
+
+# архив для GitHub Releases: служба, окно и установщик — без Go и Rust у пользователя.
+# Окно собирается заранее: cd desktop && cargo build --release
+DISTNAME := gias-$(VERSION)-linux-amd64
+dist-linux: linux
+	test -x desktop/target/release/gias-app || { echo "сначала: cd desktop && cargo build --release"; exit 1; }
+	rm -rf $(OUT)/$(DISTNAME) && mkdir -p $(OUT)/$(DISTNAME)
+	cp $(OUT)/linux-amd64/gias desktop/target/release/gias-app dist/linux/* web/gias.svg web/title-OFL.txt LICENSE $(OUT)/$(DISTNAME)/
+	tar -C $(OUT) -czf $(OUT)/$(DISTNAME).tar.gz $(DISTNAME)
+	@echo "→ $(OUT)/$(DISTNAME).tar.gz"
 
 vet:
 	go vet -tags "$(TAGS)" ./...

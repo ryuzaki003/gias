@@ -52,6 +52,16 @@ cd desktop && cargo build --release          # target/release/gias-app
 cargo install tauri-cli && cargo tauri build # установочные пакеты (deb/rpm/AppImage, msi, dmg)
 ```
 
+## Готовые сборки
+
+[GitHub Releases](https://github.com/GordeyGudim/gias/releases): архив для Linux, установщик для
+Windows, образы для macOS — Go и Rust не нужны. Релиз собирается сам на тег `v*`
+(`.github/workflows/build.yml`). Linux из архива:
+
+```bash
+tar xf gias-*-linux-amd64.tar.gz && sudo gias-*-linux-amd64/install.sh
+```
+
 ## Установка на Linux
 
 ```bash

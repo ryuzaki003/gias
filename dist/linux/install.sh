@@ -1,13 +1,20 @@
 #!/bin/bash
 # Установка / обновление / удаление gias (Linux, systemd + nftables).
-#   make linux && (cd desktop && cargo build --release) && sudo dist/linux/install.sh
+#   из архива с GitHub Releases:  tar xf gias-*-linux-amd64.tar.gz && sudo gias-*/install.sh
+#   из исходников:  make linux && (cd desktop && cargo build --release) && sudo dist/linux/install.sh
 #   sudo dist/linux/install.sh --uninstall       удалить; настройки и кеш остаются
 #   sudo dist/linux/install.sh --purge           удалить всё, включая настройки и ключ доступа
 set -euo pipefail
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-DIST="$ROOT/dist/linux"
-BIN="$ROOT/build/linux-amd64/gias"
-APP="$ROOT/desktop/target/release/gias-app"
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [[ -f $HERE/gias.service && -x $HERE/gias ]]; then
+    # распакованный архив: всё лежит рядом
+    DIST=$HERE BIN=$HERE/gias APP=$HERE/gias-app SVG=$HERE/gias.svg OFL=$HERE/title-OFL.txt
+else
+    # исходники
+    ROOT=$(cd "$HERE/../.." && pwd)
+    DIST="$ROOT/dist/linux" BIN="$ROOT/build/linux-amd64/gias" APP="$ROOT/desktop/target/release/gias-app"
+    SVG="$ROOT/web/gias.svg" OFL="$ROOT/web/title-OFL.txt"
+fi
 
 [[ $EUID -eq 0 ]] || { echo "запустите через sudo"; exit 1; }
 USR=${SUDO_USER:-}
@@ -46,8 +53,8 @@ install -Dm755 "$APP" /usr/local/bin/gias-app
 # на Wayland значок окна берётся из ярлыка с именем app_id окна, а это имя программы: gias-app
 rm -f /usr/share/applications/gias.desktop
 install -Dm644 "$DIST/gias-app.desktop" /usr/share/applications/gias-app.desktop
-install -Dm644 "$ROOT/web/gias.svg" /usr/share/icons/hicolor/scalable/apps/gias.svg
-install -Dm644 "$ROOT/web/title-OFL.txt" /usr/share/licenses/gias/title-OFL.txt
+install -Dm644 "$SVG" /usr/share/icons/hicolor/scalable/apps/gias.svg
+install -Dm644 "$OFL" /usr/share/licenses/gias/title-OFL.txt
 install -Dm644 "$DIST/gias.service" /etc/systemd/system/gias.service
 install -Dm644 "$DIST/gias-killswitch.service" /etc/systemd/system/gias-killswitch.service
 install -Dm644 "$DIST/gias-watch.service" /etc/systemd/user/gias-watch.service
