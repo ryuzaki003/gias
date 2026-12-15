@@ -92,7 +92,7 @@ HWID — `sha256("gias:" + /etc/machine-id)`, первые 16 знаков. Не
 и удаление программ» снимает kill switch и службу; настройки остаются в `%ProgramData%\gias`.
 Команда `gias` — `C:\Program Files\gias\gias.exe` (в PATH не добавляется).
 
-**macOS.** Перетащить gias.app в «Программы», открыть. Окно предложит «Установить службу» и
+**macOS 13 Ventura и новее** (Apple Silicon — `aarch64.dmg`, Intel — `x64.dmg`). Перетащить gias.app в «Программы», открыть. Окно предложит «Установить службу» и
 спросит пароль администратора: служба копируется в `/Library/Application Support/gias/bin`,
 команда `gias` — в `/usr/local/bin`. Обновление приложения — та же кнопка в окне.
 

@@ -3,6 +3,6 @@
   "bundle": {
     "targets": ["app", "dmg"],
     "externalBin": ["binaries/gias"],
-    "macOS": { "minimumSystemVersion": "11.0" }
+    "macOS": { "minimumSystemVersion": "13.0" }
   }
 }

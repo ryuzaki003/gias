@@ -118,7 +118,7 @@ jobs:
 
           **Windows 10/11:** `gias_…_x64-setup.exe`. Программа без подписи Microsoft: «Подробнее → Выполнить в любом случае».
 
-          **macOS 11+:** `…_aarch64.dmg` — Apple Silicon (M1 и новее), `…_x64.dmg` — Intel. Перетащите gias в «Программы»; без подписи Apple: `xattr -dr com.apple.quarantine /Applications/gias.app`. При первом запуске окно предложит установить службу.
+          **macOS 13 Ventura и новее:** `…_aarch64.dmg` — Mac на Apple Silicon (M1 и новее), `…_x64.dmg` — Mac на Intel (с 2017–2018 года, на которые ставится macOS 13). Какой у вас: меню  → «Об этом Mac» → «Чип» или «Процессор». Перетащите gias в «Программы»; без подписи Apple: `xattr -dr com.apple.quarantine /Applications/gias.app`. При первом запуске окно предложит установить службу.
 
           На Windows и macOS ссылку на подписку вводят прямо в окне при первом запуске.
 
