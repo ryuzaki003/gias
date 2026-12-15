@@ -1,0 +1,12 @@
+[Unit]
+Description=gias: уведомления о сбоях VPN и недоступных группах
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/gias watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

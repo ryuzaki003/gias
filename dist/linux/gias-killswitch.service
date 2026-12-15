@@ -1,0 +1,15 @@
+[Unit]
+Description=gias: kill switch при загрузке (раньше сети — без окна, в которое уйдёт трафик мимо VPN)
+DefaultDependencies=no
+After=local-fs.target nftables.service
+Before=network-pre.target gias.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# включает, только если kill switch включён в настройках; дальше им управляет служба gias
+ExecStart=/usr/local/bin/gias killswitch boot
+
+[Install]
+WantedBy=sysinit.target

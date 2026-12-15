@@ -1,0 +1,61 @@
+# Сборка gias для Windows и macOS на машинах GitHub (окно Tauri собирается только на своей системе).
+# Запуск: вкладка Actions → build → Run workflow. Результат — во вложениях (Artifacts) запуска.
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+      - name: make
+        run: choco install make -y --no-progress
+      - name: служба gias.exe
+        run: make windows
+      - name: tauri-cli
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: окно и установщик
+        working-directory: desktop
+        run: cargo tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gias-windows
+          path: desktop/target/release/bundle/nsis/*.exe
+
+  macos:
+    runs-on: macos-latest # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: служба gias
+        run: make darwin
+      - name: tauri-cli
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: окно (Apple Silicon)
+        working-directory: desktop
+        run: cargo tauri build
+      - name: окно (Intel)
+        working-directory: desktop
+        run: cargo tauri build --target x86_64-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gias-macos
+          path: |
+            desktop/target/release/bundle/dmg/*.dmg
+            desktop/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg

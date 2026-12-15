@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=gias
+GenericName=VPN — командный центр
+Comment=VPN: состояние, серверы, соединения, настройки
+Exec=gias-app
+Icon=gias
+Terminal=false
+Categories=Network;Settings;
+Keywords=vpn;sing-box;proxy;killswitch;
+StartupWMClass=gias-app

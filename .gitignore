@@ -1,0 +1,5 @@
+# сборки
+/build/
+/desktop/target/
+/desktop/gen/
+/desktop/binaries/

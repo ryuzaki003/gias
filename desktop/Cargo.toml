@@ -1,0 +1,33 @@
+[package]
+name = "gias-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "gias — окно управления VPN"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "gias-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+dirs = "6"
+ureq = { version = "2", default-features = false, features = ["json"] }
+tauri-plugin-single-instance = "2"
+
+# Windows, macOS: трей, уведомления, автозапуск (на Linux — gias watch)
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
