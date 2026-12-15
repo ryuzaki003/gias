@@ -103,8 +103,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la out
-          gh release create "$VERSION" out/* --title "gias $VERSION" --prerelease --notes-file - <<'EOF'
+          # артефакты приходят со вложенными папками (у macOS — две сборки) — собрать только файлы
+          mapfile -t files < <(find out -type f \( -name '*.tar.gz' -o -name '*.exe' -o -name '*.dmg' \))
+          printf '%s\n' "${files[@]}"
+          gh release create "$VERSION" "${files[@]}" --title "gias $VERSION" --prerelease --notes-file - <<'EOF'
           ## Установка
 
           **Linux** (systemd, nftables): скачайте `gias-…-linux-amd64.tar.gz`, затем
