@@ -106,7 +106,10 @@ jobs:
           # артефакты приходят со вложенными папками (у macOS — две сборки) — собрать только файлы
           mapfile -t files < <(find out -type f \( -name '*.tar.gz' -o -name '*.exe' -o -name '*.dmg' \))
           printf '%s\n' "${files[@]}"
-          gh release create "$VERSION" "${files[@]}" --title "gias $VERSION" --prerelease --notes-file - <<'EOF'
+          # «Что нового» — из dist/release-notes/<тег>.md, если есть; ниже — установка
+          {
+            if [ -f "dist/release-notes/$VERSION.md" ]; then cat "dist/release-notes/$VERSION.md"; echo; fi
+            cat <<'EOF'
           ## Установка
 
           **Linux** (systemd, nftables): скачайте `gias-…-linux-amd64.tar.gz`, затем
@@ -125,3 +128,5 @@ jobs:
 
           ⚠️ Сборки для Windows и macOS ещё не проверены на настоящих системах.
           EOF
+          } > notes.md
+          gh release create "$VERSION" "${files[@]}" --title "gias $VERSION" --prerelease --notes-file notes.md

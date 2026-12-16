@@ -184,3 +184,5 @@ sing-box распространяется на условиях GPL-3.0. Кли�
 [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) (MIT, © WireGuard LLC;
 `licenses/amneziawg-go.txt`); `internal/core/awg` — переработанная часть wireguard-endpoint
 из sing-box (GPL-3.0-or-later, © nekohasekai).
+Тексты лицензий лежат рядом с программой: в архиве для Linux и в папке `licenses`
+установленного gias на Windows и macOS.

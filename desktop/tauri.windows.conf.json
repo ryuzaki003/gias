@@ -3,6 +3,11 @@
   "bundle": {
     "targets": ["nsis"],
     "externalBin": ["binaries/gias"],
+    "resources": {
+      "../LICENSE": "licenses/gias-LICENSE.txt",
+      "../licenses/amneziawg-go.txt": "licenses/amneziawg-go.txt",
+      "../web/title-OFL.txt": "licenses/title-OFL.txt"
+    },
     "windows": {
       "nsis": {
         "installMode": "perMachine",
