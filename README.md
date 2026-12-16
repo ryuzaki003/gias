@@ -83,7 +83,7 @@ HWID — `sha256("gias:" + /etc/machine-id)`, первые 16 знаков. Не
 
 Окно Tauri собирается только на своей системе, поэтому сборка — на машинах GitHub:
 `.github/workflows/build.yml` (вкладка Actions → build → Run workflow). Получаются установщик
-`gias_0.3.0_x64-setup.exe` и образы `gias_0.3.0_aarch64.dmg` / `gias_0.3.0_x64.dmg`.
+`gias_0.3.1_x64-setup.exe` и образы `gias_0.3.1_aarch64.dmg` / `gias_0.3.1_x64.dmg`.
 На своей машине: `make windows` (или `make darwin`), затем `cd desktop && cargo tauri build`.
 Служба (`gias.exe` / `gias`) едет внутри установщика рядом с окном.
 
