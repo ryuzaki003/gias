@@ -10,8 +10,10 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   DetailPrint "Устанавливаю службу gias…"
-  ; --user: ключ доступа к службе — пользователю, который запустил установку
-  nsExec::ExecToLog '"$INSTDIR\gias.exe" service install --user "$%USERNAME%"'
+  ; --user: ключ доступа к службе — пользователю, который запустил установку.
+  ; Имя читается при установке: $%USERNAME% подставился бы при сборке (имя машины CI).
+  ReadEnvStr $1 USERNAME
+  nsExec::ExecToLog '"$INSTDIR\gias.exe" service install --user "$1"'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONEXCLAMATION|MB_OK "Служба gias не установилась (код $0).$\r$\nОткройте gias — окно предложит установить её заново."

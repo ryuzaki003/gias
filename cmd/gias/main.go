@@ -680,8 +680,10 @@ func cmdService(args []string) error {
 			return err
 		}
 		if forUser != "" { // ключ — до запуска службы: она прочитает тот же
+			// не вышло (например, нет такого пользователя) — службу всё равно ставим:
+			// ключ окно выдаст заново кнопкой «Установить службу»
 			if err := cmdToken([]string{"--install-for", forUser}); err != nil {
-				return err
+				out("⚠️  ключ доступа не выдан: " + err.Error())
 			}
 		}
 		if err := platform.InstallService(exe); err != nil {
