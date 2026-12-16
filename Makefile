@@ -32,7 +32,7 @@ DISTNAME := gias-$(VERSION)-linux-amd64
 dist-linux: linux
 	test -x desktop/target/release/gias-app || { echo "сначала: cd desktop && cargo build --release"; exit 1; }
 	rm -rf $(OUT)/$(DISTNAME) && mkdir -p $(OUT)/$(DISTNAME)
-	cp $(OUT)/linux-amd64/gias desktop/target/release/gias-app dist/linux/* web/gias.svg web/title-OFL.txt LICENSE $(OUT)/$(DISTNAME)/
+	cp $(OUT)/linux-amd64/gias desktop/target/release/gias-app dist/linux/* web/gias.svg web/title-OFL.txt licenses/amneziawg-go.txt LICENSE $(OUT)/$(DISTNAME)/
 	tar -C $(OUT) -czf $(OUT)/$(DISTNAME).tar.gz $(DISTNAME)
 	@echo "→ $(OUT)/$(DISTNAME).tar.gz"
 
@@ -40,7 +40,7 @@ vet:
 	go vet -tags "$(TAGS)" ./...
 
 test:
-	go test -tags "$(TAGS)" ./...
+	go test -tags "$(TAGS)" -ldflags=-checklinkname=0 ./...
 
 clean:
 	rm -rf $(OUT) $(SIDECAR)

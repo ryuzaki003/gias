@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"gias/internal/core/awg"
+
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/common/srs"
 	"github.com/sagernet/sing-box/common/urltest"
@@ -30,9 +32,14 @@ import (
 // Version — версия встроенного sing-box.
 func Version() string { return C.Version }
 
+// baseContext — контекст sing-box со всеми типами, как include.Context, плюс свой endpoint
+// amneziawg. Registry создаются заново на каждый экземпляр (основной, временные, Check).
 func baseContext() context.Context {
 	ctx := service.ContextWith(context.Background(), deprecated.NewStderrManager(log.StdLogger()))
-	return include.Context(ctx)
+	endpoints := include.EndpointRegistry()
+	awg.Register(endpoints)
+	return box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), endpoints,
+		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 }
 
 func parse(ctx context.Context, cfg []byte) (option.Options, error) {

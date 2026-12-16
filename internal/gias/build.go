@@ -146,10 +146,6 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 	if len(pool) == 0 {
 		return nil, nil, nil, Fail{"в общем пуле нет ни одного сервера — проверьте исключения пула"}
 	}
-	outbounds := []any{}
-	for _, s := range servers {
-		outbounds = append(outbounds, s.Outbound)
-	}
 	groups := groupOutbounds(PoolTag, pool)
 
 	// DNS-серверы
@@ -342,7 +338,6 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 	if platformUseMark() {
 		route["default_mark"] = platformMark()
 	}
-	all := append(append(groups, outbounds...), Obj{"type": "direct", "tag": "direct"})
 	inbounds := []any{
 		Obj{"type": "tun", "tag": "tun-in", "interface_name": TunName,
 			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500,
@@ -356,16 +351,18 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 		delete(route, "default_mark")
 	}
 	config := Obj{
-		"log":       Obj{"level": "warn", "timestamp": true},
-		"dns":       Obj{"servers": dnsServers, "rules": dnsRules, "final": "dns-remote", "strategy": strategy},
-		"inbounds":  inbounds,
-		"outbounds": all,
-		"route":     route,
+		"log":      Obj{"level": "warn", "timestamp": true},
+		"dns":      Obj{"servers": dnsServers, "rules": dnsRules, "final": "dns-remote", "strategy": strategy},
+		"inbounds": inbounds,
+		"route":    route,
 		"experimental": Obj{
 			"cache_file": Obj{"enabled": true, "path": StateDir + "/cache.db"},
 			"clash_api":  Obj{"external_controller": ClashAddr, "secret": clashSecret},
 		},
 	}
+	// серверы AmneziaWG — в endpoints, остальные — в outbounds; direct — последним
+	placeServers(config, groups, serverObjs(servers))
+	config["outbounds"] = append(config["outbounds"].([]any), Obj{"type": "direct", "tag": "direct"})
 	if stateGroups == nil {
 		stateGroups = []Group{}
 	}

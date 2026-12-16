@@ -325,6 +325,7 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 		if subs == nil {
 			subs = []*SubState{}
 		}
+		cur.Servers = RedactServers(cur.Servers) // ключи AmneziaWG в окно не отдаются
 		return map[string]any{"settings": cur, "catalog": cat, "targets": webTargets(st),
 			"provider": anyProvider(subs) || exists(ProviderPath), "subs": subs, "own_label": ownLabel,
 			"hwid_auto": MachineHWID()}, nil

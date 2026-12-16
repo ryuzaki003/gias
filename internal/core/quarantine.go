@@ -17,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
 	"github.com/sagernet/sing/common/observable"
@@ -171,12 +172,24 @@ func (c *Core) delaysLocked() map[string]Delay {
 	if c.inst == nil || c.history == nil {
 		return out
 	}
-	for _, ob := range c.inst.Outbound().Outbounds() {
-		if h := c.history.LoadURLTestHistory(ob.Tag()); h != nil && h.Delay != QuarantineDelay {
-			out[ob.Tag()] = Delay{h.Time, h.Delay}
+	for _, tag := range allTags(c.inst) {
+		if h := c.history.LoadURLTestHistory(tag); h != nil && h.Delay != QuarantineDelay {
+			out[tag] = Delay{h.Time, h.Delay}
 		}
 	}
 	return out
+}
+
+// allTags — теги исходящих и endpoint'ов (серверы AmneziaWG — endpoint'ы, в Outbounds() их нет).
+func allTags(inst *box.Box) []string {
+	var tags []string
+	for _, ob := range inst.Outbound().Outbounds() {
+		tags = append(tags, ob.Tag())
+	}
+	for _, ep := range inst.Endpoint().Endpoints() {
+		tags = append(tags, ep.Tag())
+	}
+	return tags
 }
 
 // SeedDelays — замеры, с которыми стартует следующий sing-box: автовыбор сразу берёт

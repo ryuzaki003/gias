@@ -495,9 +495,9 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
 
         <div class="card">
           <h3><span class="pc">♟</span>Свои серверы</h3>
-          <label class="f"><span>Ссылки по одной в строке: vless://, vmess://, trojan://, ss://, hysteria2://, tuic://…</span>
-            <textarea id="sServers" rows="6" spellcheck="false" placeholder="vless://…#Мой сервер"></textarea>
-            <small>Название — после #. Серверы попадают в общую группу и в группу «📌 Свои серверы».</small></label>
+          <label class="f"><span>Ссылки по одной в строке: vless://, vmess://, trojan://, ss://, hysteria2://, tuic://, vpn:// (Amnezia)… — и профили AmneziaWG (.conf) целиком</span>
+            <textarea id="sServers" rows="8" spellcheck="false" placeholder="vless://…#Мой сервер&#10;&#10;# Мой сервер AmneziaWG&#10;[Interface]&#10;PrivateKey = …&#10;…&#10;[Peer]&#10;…"></textarea>
+            <small>Название — после # в ссылке или строкой «# Название» перед [Interface]. Ключи профилей AmneziaWG здесь не показываются (&lt;скрыто&gt;) — их можно не трогать. Серверы попадают в общую группу и в группу «📌 Свои серверы».</small></label>
         </div>
 
         <div class="card">
@@ -896,7 +896,8 @@ function markDirty() { dirty = true; }
 function renderSettings() {
   const s = SET;
   $("#sHwidHint").textContent = `HWID auto = ${META.hwid_auto} (из идентификатора компьютера). Смена HWID займёт новый слот в подписке.`;
-  $("#sServers").value = s.servers.join("\n");
+  // профили .conf — многострочные: отделить пустой строкой
+  $("#sServers").value = s.servers.map(x => x.includes("\n") ? "\n" + x + "\n" : x).join("\n").trim();
   renderSubs();
   // источник списков: провайдер одной из подписок (подписано, какой) или публичные
   const provs = (META.subs || []).filter(x => x.provider);

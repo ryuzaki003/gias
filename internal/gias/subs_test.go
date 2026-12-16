@@ -95,11 +95,11 @@ func TestLegacySettingsMigrate(t *testing.T) {
 }
 
 func TestValidServers(t *testing.T) {
-	got, err := validServers([]string{vless("1.2.3.4", "A") + "\n\n  " + vless("1.2.3.5", "B") + "  ", ""})
+	got, err := validServers([]string{vless("1.2.3.4", "A") + "\n\n  " + vless("1.2.3.5", "B") + "  ", ""}, nil)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("две ссылки в одном поле: %v %v", got, err)
 	}
-	if _, err := validServers([]string{"vless://мусор"}); err == nil {
+	if _, err := validServers([]string{"vless://мусор"}, nil); err == nil {
 		t.Fatal("неразборчивая ссылка принята")
 	}
 }

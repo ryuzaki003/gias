@@ -152,17 +152,14 @@ func (r *run) startTempPool(servers []*Server) {
 		return
 	}
 	names := []any{}
-	obs := []any{}
 	for _, s := range pool {
 		names = append(names, s.Name)
-		obs = append(obs, s.Outbound)
 	}
-	cfg := Obj{
-		"log":       Obj{"level": "error"},
-		"dns":       tempDNS(),
-		"outbounds": append([]any{Obj{"type": "urltest", "tag": "pool", "outbounds": names, "url": TestURL}}, obs...),
-		"route":     egress(Obj{"default_domain_resolver": "d", "final": "pool"}),
-	}
+	cfg := placeServers(Obj{
+		"log":   Obj{"level": "error"},
+		"dns":   tempDNS(),
+		"route": egress(Obj{"default_domain_resolver": "d", "final": "pool"}),
+	}, []any{Obj{"type": "urltest", "tag": "pool", "outbounds": names, "url": TestURL}}, serverObjs(pool))
 	t, err := core.StartTemp(marshal(cfg))
 	if err != nil {
 		r.Warn("временный VPN не запустился (%v); качаю напрямую", err)
@@ -220,17 +217,11 @@ func probeExits(servers []*Server) (map[string]probeResult, error) {
 	if len(servers) == 0 {
 		return out, nil
 	}
-	obs := []any{}
-	for _, s := range servers {
-		obs = append(obs, s.Outbound)
-	}
-	obs = append(obs, Obj{"type": "direct", "tag": "direct"})
-	cfg := Obj{
-		"log":       Obj{"level": "error"},
-		"dns":       tempDNS(),
-		"outbounds": obs,
-		"route":     egress(Obj{"default_domain_resolver": "d", "final": "direct"}),
-	}
+	cfg := placeServers(Obj{
+		"log":   Obj{"level": "error"},
+		"dns":   tempDNS(),
+		"route": egress(Obj{"default_domain_resolver": "d", "final": "direct"}),
+	}, []any{Obj{"type": "direct", "tag": "direct"}}, serverObjs(servers))
 	t, err := core.StartTemp(marshal(cfg))
 	if err != nil {
 		return nil, failf("временный sing-box не запустился: %v", err)

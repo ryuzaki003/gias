@@ -385,6 +385,9 @@ func fromLink(link string) (string, Obj, error) {
 	if scheme == "ss" {
 		return fromSS(rest)
 	}
+	if scheme == "vpn" {
+		return fromAmneziaVPN(rest)
+	}
 	if scheme == "happ" {
 		return "", nil, fmt.Errorf("зашифрованная ссылка happ:// — её может прочитать только Happ")
 	}
@@ -530,7 +533,7 @@ var (
 )
 
 func validServer(ob Obj) bool {
-	h := ds(ob["server"])
+	h, _ := obServer(ob)
 	if h == "" || h == "0.0.0.0" || h == "127.0.0.1" || h == "::" {
 		return false
 	}
@@ -549,7 +552,7 @@ func ParseServers(body []byte) ([]*Server, []string) {
 	add := func(name string, ob Obj) {
 		name = strings.TrimSpace(spaceRe.ReplaceAllString(name, " "))
 		if name == "" {
-			name = ds(ob["server"])
+			name, _ = obServer(ob)
 		}
 		if validServer(ob) {
 			out = append(out, named{name, ob})
@@ -562,7 +565,7 @@ func ParseServers(body []byte) ([]*Server, []string) {
 			data = nil
 		}
 	}
-	if data == nil && !schemeRe.MatchString(text) {
+	if data == nil && !schemeRe.MatchString(text) && !isConf(text) {
 		if dec, err := b64decodeAny(text); err == nil && utf8.Valid(dec) {
 			if strings.Contains(string(dec), "://") {
 				text = strings.TrimSpace(string(dec))
@@ -618,19 +621,14 @@ func ParseServers(body []byte) ([]*Server, []string) {
 				add(ds(cfg["remarks"]), ob)
 			}
 		}
-	default:
-		for _, line := range strings.Split(text, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" || !strings.Contains(line, "://") || strings.HasPrefix(line, "happ://routing") {
+	default: // ссылки по одной в строке и профили AmneziaWG (.conf)
+		for _, e := range splitEntries(text) {
+			if !isConf(e) && (!strings.Contains(e, "://") || strings.HasPrefix(e, "happ://routing")) {
 				continue
 			}
-			name, ob, err := fromLink(line)
+			name, ob, err := parseEntry(e)
 			if err != nil {
-				short := line
-				if r := []rune(line); len(r) > 40 {
-					short = string(r[:40])
-				}
-				problems = append(problems, fmt.Sprintf("%s…: %v", short, err))
+				problems = append(problems, fmt.Sprintf("%s: %v", entryLabel(e), err))
 				continue
 			}
 			add(name, ob)
@@ -661,14 +659,19 @@ func ParseServers(body []byte) ([]*Server, []string) {
 	return servers, problems
 }
 
-// serverKey — устойчивый ключ сервера для кеша проверок стран: тип, адрес, порт, учётные данные, SNI.
+// serverKey — устойчивый ключ сервера для кеша проверок стран и поиска повторов: тип, адрес,
+// порт, учётные данные, SNI. У AmneziaWG — адрес, порт и публичный ключ пира (сервера):
+// секреты клиента в ключ не входят.
 func serverKey(ob Obj) string {
 	cred := ds(ob["uuid"])
 	if cred == "" {
 		cred = ds(ob["password"])
 	}
-	ident, _ := json.Marshal([]string{ds(ob["type"]), ds(ob["server"]), ds(ob["server_port"]), cred,
-		ds(dm(ob["tls"])["server_name"])})
+	if p := awgPeer(ob); p != nil {
+		cred = ds(p["public_key"])
+	}
+	host, port := obServer(ob)
+	ident, _ := json.Marshal([]string{ds(ob["type"]), host, port, cred, ds(dm(ob["tls"])["server_name"])})
 	h := sha1.Sum(ident)
 	return hex.EncodeToString(h[:])[:12]
 }

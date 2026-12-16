@@ -349,16 +349,12 @@ func oldSubInfo(id string) Info {
 
 // validateOutbounds отбрасывает серверы, которые не принимает sing-box.
 func (r *run) validateOutbounds(servers []*Server) []*Server {
-	all := []any{}
-	for _, s := range servers {
-		all = append(all, s.Outbound)
-	}
-	if core.Check(marshal(Obj{"outbounds": all})) == nil {
+	if core.Check(marshal(placeServers(Obj{}, nil, serverObjs(servers)))) == nil {
 		return servers
 	}
 	var good []*Server
 	for _, s := range servers {
-		if err := core.Check(marshal(Obj{"outbounds": []any{s.Outbound}})); err != nil {
+		if err := core.Check(marshal(placeServers(Obj{}, nil, []Obj{s.Outbound}))); err != nil {
 			r.Warn("отклонён sing-box: %s: %v", s.Name, err)
 		} else {
 			good = append(good, s)

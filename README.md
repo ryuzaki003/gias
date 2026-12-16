@@ -54,7 +54,7 @@ cargo install tauri-cli && cargo tauri build # установочные паке
 
 ## Готовые сборки
 
-[GitHub Releases](https://github.com/GordeyGudim/gias/releases): архив для Linux, установщик для
+[GitHub Releases](https://github.com/ryuzaki003/gias/releases): архив для Linux, установщик для
 Windows, образы для macOS — Go и Rust не нужны. Релиз собирается сам на тег `v*`
 (`.github/workflows/build.yml`). Linux из архива:
 
@@ -98,7 +98,8 @@ HWID — `sha256("gias:" + /etc/machine-id)`, первые 16 знаков. Не
 
 **Обе системы.**
 - Подписка задаётся прямо на «Обзоре» при первом запуске. В «Настройках» можно добавить ещё подписки
-  и свои серверы (`vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`…): все они идут в общую группу
+  и свои серверы (`vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`…, а также AmneziaWG —
+  профиль `.conf` целиком или ссылка `vpn://` из Amnezia): все они идут в общую группу
   «🌍 Все», а каждую подписку и свои серверы можно выбрать целью пары. Чьи списки провайдера
   использовать для российских сайтов — в «Маршрутизации».
 - Окно живёт в трее (меню-баре): значок с меню «Открыть / Включить-выключить VPN / Выйти»,
@@ -179,4 +180,7 @@ build/linux-amd64/gias status
 ## Лицензии
 
 Шрифт Unbounded — SIL OFL (`web/title-OFL.txt`). sing-box — GPL-3.0: программа со встроенным
-sing-box распространяется на условиях GPL-3.0.
+sing-box распространяется на условиях GPL-3.0. Клиент AmneziaWG — библиотека
+[amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) (MIT, © WireGuard LLC;
+`licenses/amneziawg-go.txt`); `internal/core/awg` — переработанная часть wireguard-endpoint
+из sing-box (GPL-3.0-or-later, © nekohasekai).

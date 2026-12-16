@@ -277,6 +277,7 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 	if err != nil && exists(SettingsPath) {
 		return cur, err
 	}
+	saved := append([]string(nil), cur.Servers...) // декодер перепишет срез на месте
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if err := dec.Decode(&cur); err != nil {
 		return cur, failf("настройки: %v", err)
@@ -307,7 +308,7 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 			return s, err
 		}
 	}
-	if s.Servers, err = validServers(s.Servers); err != nil {
+	if s.Servers, err = validServers(s.Servers, saved); err != nil {
 		return s, err
 	}
 	s.normalize()
@@ -424,32 +425,27 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 	return s, nil
 }
 
-// validServers — свои серверы: по ссылке в строке, пустые строки убираются.
-// Каждая ссылка должна разбираться — иначе сохранять нечего.
-func validServers(links []string) ([]string, error) {
+// validServers — свои серверы: ссылки по одной в строке и профили AmneziaWG (.conf) целиком;
+// пустые строки убираются. Каждая запись должна разбираться — иначе сохранять нечего.
+// saved — сохранённые записи: из них возвращаются ключи, скрытые в интерфейсе (<скрыто>).
+func validServers(lines, saved []string) ([]string, error) {
+	entries, err := restoreEntries(splitEntries(strings.Join(lines, "\n")), saved)
+	if err != nil {
+		return nil, err
+	}
 	out := []string{}
-	for _, l := range links {
-		for _, line := range strings.Split(l, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			if len(line) > 8000 {
-				return nil, failf("свой сервер %d: слишком длинная ссылка", len(out)+1)
-			}
-			_, ob, err := fromLink(line)
-			if err == nil && !validServer(ob) {
-				err = Fail{"нет адреса сервера"}
-			}
-			if err != nil {
-				short := line
-				if r := []rune(line); len(r) > 40 {
-					short = string(r[:40]) + "…"
-				}
-				return nil, failf("свой сервер %d (%s): %v", len(out)+1, short, err)
-			}
-			out = append(out, line)
+	for _, e := range entries {
+		if len(e) > 16000 {
+			return nil, failf("свой сервер %d: слишком длинная запись", len(out)+1)
 		}
+		_, ob, err := parseEntry(e)
+		if err == nil && !validServer(ob) {
+			err = Fail{"нет адреса сервера"}
+		}
+		if err != nil {
+			return nil, failf("свой сервер %d (%s): %v", len(out)+1, entryLabel(e), err)
+		}
+		out = append(out, e)
 	}
 	if len(out) > 200 {
 		return nil, failf("своих серверов — не больше 200")
