@@ -84,8 +84,13 @@ main { padding: 26px 32px 48px; min-width: 0; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ---------- панели ---------- */
-.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
-.kv dd { white-space: nowrap; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+/* карточки сжимаются вместе с колонкой: содержимое переносится, а не вылезает за край
+   (шрифты на Windows и в WebKitGTK шире, чем в браузере) */
+.grid > * { min-width: 0; }
+/* четыре карточки «Обзора»: 2×2 или в один ряд, без одинокой четвёртой (3 + 1) */
+.grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1800px) { .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .card {
   position: relative; background: linear-gradient(180deg, var(--panel2), var(--panel));
   border: 1px solid var(--line); padding: 18px;
@@ -101,9 +106,9 @@ main { padding: 26px 32px 48px; min-width: 0; }
 }
 .card h3 .pc { font-size: 15px; color: var(--red2); }
 .section { margin-top: 22px; }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .big { font: 600 24px/1.2 var(--serif); letter-spacing: .04em; }
 .muted { color: var(--muted); }
 .dim { color: var(--dim); }
@@ -163,7 +168,7 @@ button.sigil:disabled { cursor: progress; }
 .btn {
   --c: var(--line2);
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 9px 16px; cursor: pointer; white-space: nowrap;
+  padding: 9px 16px; cursor: pointer; max-width: 100%; text-align: center;
   background: rgba(255,255,255,.03); border: 1px solid var(--c); color: var(--text);
   letter-spacing: .05em; transition: background .15s, border-color .15s, box-shadow .15s;
   clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
@@ -390,7 +395,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
         <small class="dim" style="display:block;margin-top:8px">Ссылка хранится только на этом компьютере, в папке, доступной администратору.</small>
       </div>
 
-      <div class="grid">
+      <div class="grid four">
         <div class="card">
           <h3><span class="pc">♛</span>Подписки</h3>
           <div id="subList"><div class="big">—</div></div>
