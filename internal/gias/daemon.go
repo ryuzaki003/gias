@@ -212,6 +212,9 @@ func RunDaemon() error {
 	go d.scheduler()
 	go d.watchGroups()
 	go d.watchExits()
+	if platform.KillSwitchRefresh {
+		go d.refreshKillSwitch()
+	}
 
 	return platform.Serve(func(stop <-chan struct{}) error {
 		errc := make(chan error, 1)
@@ -615,5 +618,18 @@ func (d *Daemon) recoveryInfo() map[string]any {
 		"sing_box": sb, "tun": platform.TunExists(TunName), "killswitch": ks,
 		"killswitch_how": d.ks.Describe(), "config_error": cfgErr, "alert": al, "sub_cache": sub,
 		"journal": d.core.Logs(12), "wifi": wifi, "vpn_off": VPNOff(),
+	}
+}
+
+// refreshKillSwitch — macOS: правила kill switch пропускают DNS к серверам из настроек
+// сети, а они меняются со сменой сети. Пока kill switch включён — держать их свежими
+// (перезагружаются, только если изменились).
+func (d *Daemon) refreshKillSwitch() {
+	for range time.Tick(10 * time.Second) {
+		if platform.Prefix == "" && !VPNOff() && d.ks.Active() {
+			if err := d.ks.Enable(TunName); err != nil {
+				log.Printf("⚠️  kill switch не обновился: %v", err)
+			}
+		}
 	}
 }

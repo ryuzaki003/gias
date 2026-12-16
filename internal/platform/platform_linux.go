@@ -51,6 +51,9 @@ func DeviceInfo() (ver, model string) {
 }
 
 // MarkControl ставит на сокет метку gias — kill switch её пропускает.
+// KillSwitchRefresh — правила kill switch не зависят от сети, обновлять их не нужно.
+const KillSwitchRefresh = false
+
 // Resolver — DNS для соединений самой службы мимо туннеля (nil — системный).
 var Resolver *net.Resolver
 

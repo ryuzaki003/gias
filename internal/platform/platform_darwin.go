@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -102,29 +103,63 @@ func NewKillSwitch() KillSwitch { return pfKillSwitch{} }
 
 func (pfKillSwitch) Describe() string { return "pf, якорь " + pfAnchor }
 
-func pfRules(tun string) string {
+// KillSwitchRefresh — правила зависят от сети (DNS-серверы системы): служба
+// обновляет их, пока kill switch включён (смена Wi-Fi — другие DNS-серверы).
+const KillSwitchRefresh = true
+
+// pfRules — правила kill switch. DNS-запросы macOS (mDNSResponder) идут не в туннель,
+// а напрямую через Wi-Fi или провод к DNS-серверам из настроек сети — даже когда VPN
+// работает. Если их заблокировать, не открывается ни один сайт, поэтому DNS к этим
+// серверам пропускается (только порт 53), любой другой DNS мимо туннеля — нет.
+func pfRules(tun string, resolvers []string) string {
+	dns := ""
+	if len(resolvers) > 0 {
+		list := strings.Join(resolvers, ", ")
+		dns = fmt.Sprintf("pass out quick proto tcp from any to { %s } port 53 flags any\npass out quick proto udp from any to { %s } port 53\n", list, list)
+	}
+	// flags any: у pass по умолчанию flags S/SA — только первый пакет соединения (SYN).
+	// sing-box сам принимает соединения из туннеля, его ответы (SYN-ACK) уходят обратно
+	// в туннель, и с S/SA они блокировались — ни одно соединение не устанавливалось.
 	return fmt.Sprintf(`lan4 = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 }"
 lan6 = "{ fe80::/10, ff00::/8, fc00::/7 }"
-pass out quick on lo0 all
-pass out quick on %s all
-pass out quick proto { tcp, udp } from any to any user root
-block return out quick proto { tcp, udp } from any to any port 53
-pass out quick inet from any to $lan4
-pass out quick inet6 from any to $lan6
+pass out quick on lo0 all flags any
+pass out quick on %s all flags any
+pass out quick proto tcp from any to any user root flags any
+pass out quick proto udp from any to any user root
+%sblock return out quick proto { tcp, udp } from any to any port 53
+pass out quick inet from any to $lan4 flags any
+pass out quick inet6 from any to $lan6 flags any
 pass out quick proto udp from any port 68 to any port 67
 pass out quick inet6 proto udp from any port 546 to any port 547
 block return out quick all
-`, tun)
+`, tun, dns)
 }
+
+// systemResolvers — DNS-серверы из настроек сети macOS.
+func systemResolvers() []string {
+	out, _ := exec.Command("scutil", "--dns").Output()
+	return parseResolvers(string(out))
+}
+
+var (
+	pfMu     sync.Mutex
+	pfLoaded string // последние загруженные правила: не перезагружать те же
+)
 
 var tokenPath = Prefix + base + "/state/pf.token"
 var tokenRe = regexp.MustCompile(`Token : (\d+)`)
 
-func (pfKillSwitch) Enable(tun string) error {
-	cmd := exec.Command("pfctl", "-a", pfAnchor, "-f", "-")
-	cmd.Stdin = strings.NewReader(pfRules(tun))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("pfctl: %s", strings.TrimSpace(string(out)))
+func (k pfKillSwitch) Enable(tun string) error {
+	rules := pfRules(tun, systemResolvers())
+	pfMu.Lock()
+	defer pfMu.Unlock()
+	if rules != pfLoaded || !k.Active() {
+		cmd := exec.Command("pfctl", "-a", pfAnchor, "-f", "-")
+		cmd.Stdin = strings.NewReader(rules)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("pfctl: %s", strings.TrimSpace(string(out)))
+		}
+		pfLoaded = rules
 	}
 	if _, err := os.Stat(tokenPath); err != nil { // включить pf (со счётчиком ссылок, не мешая другим)
 		out, _ := exec.Command("pfctl", "-E").CombinedOutput()
@@ -137,6 +172,9 @@ func (pfKillSwitch) Enable(tun string) error {
 }
 
 func (pfKillSwitch) Disable() error {
+	pfMu.Lock()
+	defer pfMu.Unlock()
+	pfLoaded = ""
 	exec.Command("pfctl", "-a", pfAnchor, "-F", "all").Run()
 	if t, err := os.ReadFile(tokenPath); err == nil {
 		exec.Command("pfctl", "-X", strings.TrimSpace(string(t))).Run()

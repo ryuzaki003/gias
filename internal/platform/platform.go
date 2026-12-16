@@ -6,6 +6,8 @@ package platform
 import (
 	"net"
 	"os"
+	"regexp"
+	"strings"
 )
 
 // Mark — метка трафика самого gias (Linux: SO_MARK). Kill switch пропускает только её
@@ -44,4 +46,43 @@ func netInterfaceIndex(name string) (uint32, error) {
 		return 0, err
 	}
 	return uint32(ifc.Index), nil
+}
+
+var nameserverRe = regexp.MustCompile(`(?m)^\s*nameserver\[\d+\]\s*:\s*(\S+)`)
+
+// tunNets — адреса туннеля gias: запросы к ним и так идут в туннель.
+var tunNets = func() []*net.IPNet {
+	var r []*net.IPNet
+	for _, c := range []string{"198.18.0.0/15", "fdfe:dcba:9876::/48"} {
+		_, n, _ := net.ParseCIDR(c)
+		r = append(r, n)
+	}
+	return r
+}()
+
+// parseResolvers — DNS-серверы системы из вывода `scutil --dns` (macOS): без повторов,
+// без адресов туннеля, localhost и адресов с зоной (fe80::1%en0 — и так локальная сеть).
+func parseResolvers(out string) []string {
+	var r []string
+	seen := map[string]bool{}
+	for _, m := range nameserverRe.FindAllStringSubmatch(out, -1) {
+		a := m[1]
+		if strings.Contains(a, "%") || seen[a] {
+			continue
+		}
+		ip := net.ParseIP(a)
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+			continue
+		}
+		inTun := false
+		for _, n := range tunNets {
+			inTun = inTun || n.Contains(ip)
+		}
+		if inTun {
+			continue
+		}
+		seen[a] = true
+		r = append(r, a)
+	}
+	return r
 }

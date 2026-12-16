@@ -78,6 +78,9 @@ func DeviceInfo() (ver, model string) {
 	return fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber), "PC"
 }
 
+// KillSwitchRefresh — правила kill switch не зависят от сети, обновлять их не нужно.
+const KillSwitchRefresh = false
+
 // Resolver — DNS для соединений самой службы мимо туннеля (nil — системный).
 var Resolver *net.Resolver
 
