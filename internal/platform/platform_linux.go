@@ -3,6 +3,7 @@ package platform
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -50,6 +51,9 @@ func DeviceInfo() (ver, model string) {
 }
 
 // MarkControl ставит на сокет метку gias — kill switch её пропускает.
+// Resolver — DNS для соединений самой службы мимо туннеля (nil — системный).
+var Resolver *net.Resolver
+
 func MarkControl(network, address string, c syscall.RawConn) error {
 	if !IsAdmin() {
 		return nil

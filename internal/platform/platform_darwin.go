@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -45,6 +46,12 @@ func DeviceInfo() (ver, model string) {
 }
 
 func MarkControl(network, address string, c syscall.RawConn) error { return nil }
+
+// Resolver — DNS для соединений самой службы мимо туннеля. По умолчанию Go на macOS
+// спрашивает имена у mDNSResponder, а он работает не от root: kill switch его запросы
+// (порт 53 мимо туннеля) блокирует, и без sing-box служба не может скачать подписку.
+// Свой резолвер Go шлёт запросы из процесса службы (root) — их kill switch пропускает.
+var Resolver = &net.Resolver{PreferGo: true}
 
 func ActiveNetwork(tun string) *Network {
 	out, err := exec.Command("networksetup", "-getairportnetwork", "en0").Output()

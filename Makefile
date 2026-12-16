@@ -1,6 +1,6 @@
 # Сборка gias со встроенным sing-box.
 SINGBOX := $(shell go list -m -f '{{.Version}}' github.com/sagernet/sing-box | sed 's/^v//')
-VERSION ?= 0.2.0
+VERSION ?= 0.2.1
 TAGS    := with_gvisor,with_quic,with_utls,with_clash_api,with_wireguard,badlinkname,tfogo_checklinkname0
 LDFLAGS := -X 'github.com/sagernet/sing-box/constant.Version=$(SINGBOX)' -X 'gias/internal/gias.Version=$(VERSION)' \
 	-X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=

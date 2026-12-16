@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -76,6 +77,9 @@ func DeviceInfo() (ver, model string) {
 	v := windows.RtlGetVersion()
 	return fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber), "PC"
 }
+
+// Resolver — DNS для соединений самой службы мимо туннеля (nil — системный).
+var Resolver *net.Resolver
 
 func MarkControl(network, address string, c syscall.RawConn) error { return nil }
 

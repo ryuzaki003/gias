@@ -46,7 +46,7 @@ func localProxyUp() bool {
 
 // directDialer — соединения самого gias: с меткой, которую пропускает kill switch.
 func directDialer() *net.Dialer {
-	return &net.Dialer{Timeout: 15 * time.Second, Control: platform.MarkControl}
+	return &net.Dialer{Timeout: 15 * time.Second, Control: platform.MarkControl, Resolver: platform.Resolver}
 }
 
 func httpGet(client *http.Client, rawURL string, headers map[string]string) (http.Header, []byte, error) {

@@ -101,6 +101,10 @@ func (r *ring) tail(n int) []string {
 
 // Core — основной sing-box. Безопасен для вызова из разных горутин.
 type Core struct {
+	// op — запуск и остановка по очереди; mu — только поля. Запуск и остановка sing-box
+	// могут идти секундами (на macOS — туннель и маршруты), и всё это время служба должна
+	// отвечать окну: состояние читается под mu, который на это время не держится.
+	op      sync.Mutex
 	mu      sync.Mutex
 	inst    *box.Box
 	cancel  context.CancelFunc
@@ -118,13 +122,16 @@ func New(tee func(string)) *Core { return &Core{log: ring{tee: tee}} }
 
 // Start запускает sing-box с конфигом (если уже работает — перезапускает).
 func (c *Core) Start(cfg []byte) error {
+	c.op.Lock()
+	defer c.op.Unlock()
+	c.stop()
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.stopLocked()
+	seed := c.seed
+	c.mu.Unlock()
 	ctx, cancel := context.WithCancel(baseContext())
 	// своё хранилище замеров: через него ставится карантин серверов
 	history := urltest.NewHistoryStorage()
-	seedHistory(history, c.seed) // последние известные замеры: сразу выбрать лучший сервер
+	seedHistory(history, seed) // последние известные замеры: сразу выбрать лучший сервер
 	ctx = service.ContextWithPtr(ctx, history)
 	opts, err := parse(ctx, cfg)
 	if err == nil {
@@ -132,9 +139,11 @@ func (c *Core) Start(cfg []byte) error {
 		inst, err = box.New(box.Options{Context: ctx, Options: opts, PlatformLogWriter: &c.log})
 		if err == nil {
 			if err = inst.Start(); err != nil {
-				inst.Close()
+				closeSlow(inst, &c.log)
 			} else {
+				c.mu.Lock()
 				c.inst, c.cancel, c.started, c.lastErr, c.history = inst, cancel, time.Now(), "", history
+				c.mu.Unlock()
 				c.log.add("gias: sing-box " + Version() + " запущен")
 				go c.guardQuarantine(ctx, history)
 				// карантин, назначенный до перезапуска, действует и в новом экземпляре
@@ -144,25 +153,54 @@ func (c *Core) Start(cfg []byte) error {
 		}
 	}
 	cancel()
+	c.mu.Lock()
 	c.lastErr = Clean(err.Error())
-	c.log.add("gias: sing-box не запустился: " + c.lastErr)
-	return fmt.Errorf("%s", c.lastErr)
+	msg := c.lastErr
+	c.mu.Unlock()
+	c.log.add("gias: sing-box не запустился: " + msg)
+	return fmt.Errorf("%s", msg)
 }
 
-func (c *Core) stopLocked() {
-	if c.inst != nil {
+// stop — остановить работающий экземпляр (вызывать под op). Состояние меняется сразу,
+// а сама остановка идёт без mu.
+func (c *Core) stop() {
+	c.mu.Lock()
+	inst, cancel := c.inst, c.cancel
+	if inst != nil {
 		c.seed = c.delaysLocked() // следующему запуску — замеры этого
-		c.inst.Close()
-		c.cancel()
 		c.inst, c.cancel, c.history = nil, nil, nil
-		c.log.add("gias: sing-box остановлен")
+	}
+	c.mu.Unlock()
+	if inst == nil {
+		return
+	}
+	closeSlow(inst, &c.log)
+	cancel()
+	c.log.add("gias: sing-box остановлен")
+}
+
+// closeSlow закрывает sing-box; если это затянулось — пишет в журнал (для разбора).
+func closeSlow(inst *box.Box, l *ring) {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			l.add("gias: sing-box останавливается дольше 5 секунд…")
+		}
+	}()
+	t := time.Now()
+	inst.Close()
+	close(done)
+	if d := time.Since(t); d > 5*time.Second {
+		l.add(fmt.Sprintf("gias: sing-box остановился за %.0f с", d.Seconds()))
 	}
 }
 
 func (c *Core) Stop() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.stopLocked()
+	c.op.Lock()
+	defer c.op.Unlock()
+	c.stop()
 }
 
 func (c *Core) Running() bool {
