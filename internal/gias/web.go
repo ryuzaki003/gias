@@ -252,7 +252,9 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			"api": apiOK, "next_update": d.nextTime().Unix(), "updated": updated, "info": st.Info, "subs": st.Subs,
 			"ru_source": st.RuSource, "ru_label": st.RuLabel, "problems": problems, "groups": groups, "traffic": traffic,
 			"down": d.downGroups(), "job": d.jobs.View().Brief(), "vpn_off": VPNOff(),
-			"events":  d.eventList(),
+			"events": d.eventList(),
+			// локальный прокси для программ, которым нужен прокси явно (SOCKS5 и HTTP, без пароля)
+			"proxy":   map[string]any{"host": LocalProxyHost, "port": LocalProxyPort},
 			"version": map[string]string{"gias": Version, "sing_box": core.Version()},
 		}, nil
 

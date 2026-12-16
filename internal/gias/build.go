@@ -343,7 +343,7 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500,
 			// auto_route сам пускает локалку/docker мимо TUN, а DNS (порт 53) — всегда в TUN
 			"auto_route": true, "strict_route": true, "stack": "mixed"},
-		Obj{"type": "mixed", "tag": "gias-in", "listen": "127.0.0.1", "listen_port": LocalProxyPort},
+		Obj{"type": "mixed", "tag": "gias-in", "listen": LocalProxyHost, "listen_port": LocalProxyPort},
 	}
 	if Sandbox { // туннель без прав не создать
 		inbounds = inbounds[1:]

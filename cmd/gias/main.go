@@ -5,7 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -205,6 +207,10 @@ type status struct {
 	VPNOff     bool             `json:"vpn_off"`
 	Events     []gias.Event     `json:"events"`
 	Version    map[string]string
+	Proxy      struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	} `json:"proxy"`
 }
 
 func ts(t int64) string {
@@ -243,6 +249,16 @@ func cmdStatus(args []string) error {
 	fmt.Printf("  обновлено: %s, следующее: %s, российские сайты: %s\n", ts(s.Updated), ts(s.NextUpdate), src)
 	fmt.Printf("  sing-box %s (встроен): %s, туннель: %v; kill switch: %s\n", s.Version["sing_box"],
 		s.Services.SingBox.Active, s.Services.Tun, s.Services.KillSwitch.Active)
+	if s.Proxy.Port != 0 {
+		note := ""
+		switch {
+		case s.VPNOff:
+			note = " — не работает, пока VPN выключен"
+		case s.Services.SingBox.Active != "active":
+			note = " — не работает, пока sing-box не запущен"
+		}
+		fmt.Printf("  Локальный прокси: %s (SOCKS5/HTTP)%s\n", net.JoinHostPort(s.Proxy.Host, strconv.Itoa(s.Proxy.Port)), note)
+	}
 	for _, p := range s.Problems {
 		fmt.Println("  ⚠️ ", p)
 	}

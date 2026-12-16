@@ -53,9 +53,12 @@ const (
 // чтобы проверять рядом с работающей системой.
 var (
 	ClashAddr      = "127.0.0.1:9090"
-	LocalProxyPort = 12080 // служебный прокси sing-box: всё через общий пул
+	LocalProxyPort = 12080 // локальный прокси sing-box (SOCKS5 и HTTP): всё через общий пул
 	Sandbox        = platform.Prefix != ""
 )
+
+// LocalProxyHost — локальный прокси слушает только этот компьютер.
+const LocalProxyHost = "127.0.0.1"
 
 func init() {
 	if Sandbox {

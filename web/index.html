@@ -107,6 +107,9 @@ main { padding: 26px 32px 48px; min-width: 0; }
 .big { font: 600 24px/1.2 var(--serif); letter-spacing: .04em; }
 .muted { color: var(--muted); }
 .dim { color: var(--dim); }
+.proxy-note { display: block; margin-top: 8px; font-size: 12px; line-height: 1.45; }
+#proxyAddr.off { color: var(--dim); }
+.proxy-warn { text-align: right; margin-top: 6px; } .proxy-warn:empty { display: none; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 
 /* ---------- герой ---------- */
@@ -397,7 +400,10 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
             <dt>sing-box</dt><dd id="svcSb">—</dd>
             <dt>Туннель gias0</dt><dd id="svcTun">—</dd>
             <dt>Kill switch</dt><dd id="svcKs">—</dd>
+            <dt>Локальный прокси</dt><dd><span id="proxyAddr">—</span> <button class="btn sm" id="proxyCopy" title="Скопировать адрес прокси">Копировать</button></dd>
           </dl>
+          <div class="proxy-warn" id="proxyWarn"></div>
+          <small class="dim proxy-note" id="proxyNote">Для программ, которым нужен прокси явно. Идёт через «🌍 Все». Без пароля, только с этого компьютера.</small>
           <div class="row" style="margin-top:14px">
             <button class="btn sm" data-act="restart" id="restartBtn">Перезапустить sing-box</button>
             <button class="btn sm" id="ksBtn">Kill switch</button>
@@ -714,6 +720,14 @@ async function loadStatus() {
   $("#svcKs").innerHTML = ksOn ? `<span class="pill ok">включён</span>` : `<span class="pill warn">выключен</span>`;
   $("#ksBtn").textContent = ksOn ? "Выключить kill switch" : "Включить kill switch";
   $("#ksBtn").dataset.on = ksOn ? "1" : "";
+  // локальный прокси: работает, пока работает sing-box (туннель для него не нужен)
+  if (s.proxy) {
+    const addr = `${s.proxy.host}:${s.proxy.port}`, up = !off && sv["sing-box"].active === "active";
+    $("#proxyCopy").dataset.addr = addr;
+    $("#proxyAddr").className = up ? "" : "off";
+    $("#proxyAddr").innerHTML = `<span class="mono">${esc(addr)}</span> · SOCKS5 и HTTP`;
+    $("#proxyWarn").innerHTML = up ? "" : `<span class="pill warn">${off ? "не работает, пока VPN выключен" : "не работает, пока sing-box не запущен"}</span>`;
+  }
 
   $("#updLast").textContent = ago(s.updated);
   $("#updNext").textContent = off ? "после включения VPN" : s.next_update ? dt(s.next_update) : "—";
@@ -812,6 +826,21 @@ async function act(a) {
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act); });
 $("#ksBtn").onclick = () => act($("#ksBtn").dataset.on ? "killswitch_off" : "killswitch_on");
+$("#proxyCopy").onclick = async () => {
+  const addr = $("#proxyCopy").dataset.addr;
+  if (!addr) return;
+  try {
+    await navigator.clipboard.writeText(addr);
+  } catch (e) { // окно без доступа к буферу обмена — старый способ
+    const ta = document.createElement("textarea");
+    ta.value = addr; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (!ok) { toast("Не скопировалось", addr + " — скопируйте вручную", "bad"); return; }
+  }
+  toast("Скопировано", addr, "ok");
+};
 $("#helpBtn").onclick = () => show("help");
 $("#obGo").onclick = async () => {
   const url = $("#obUrl").value.trim();
