@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -189,6 +190,11 @@ func (k *wfpKillSwitch) Enable(tun string) error {
 	firewall.DisableFirewall() // пересоздать с актуальным туннелем
 	if err := firewall.EnableFirewall(luid, false, []netip.Addr(nil)); err != nil {
 		k.active = false
+		if errors.Is(err, windows.ERROR_NO_SUCH_GROUP) {
+			// фильтр WFP пропускает процесс по SID службы (NT SERVICE\gias): без него не включить
+			return errors.New("kill switch работает только из службы gias с собственным SID — " +
+				"переустановите службу: gias service install (от администратора)")
+		}
 		return fmt.Errorf("WFP: %v", err)
 	}
 	k.active = true
@@ -222,18 +228,28 @@ func InstallService(exe string) error {
 		if err != nil {
 			return err
 		}
+		sidChanged := cfg.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED
 		cfg.BinaryPathName = `"` + exe + `" daemon`
 		cfg.StartType = mgr.StartAutomatic
+		cfg.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
 		if err := s.UpdateConfig(cfg); err != nil {
 			return err
 		}
 		if st, err := s.Query(); err == nil && st.State == svc.Running {
-			return nil
+			if !sidChanged {
+				return nil
+			}
+			// SID службы появится только после перезапуска, без него не включится kill switch
+			if err := stopService(s); err != nil {
+				return err
+			}
 		}
 		return s.Start()
 	}
 	s, err := m.CreateService(ServiceName, exe, mgr.Config{
 		DisplayName: "gias VPN", StartType: mgr.StartAutomatic,
+		// свой SID (NT SERVICE\gias): по нему фильтры kill switch (WFP) пропускают саму службу
+		SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED,
 		Description: "VPN (встроенный sing-box), kill switch, интерфейс на 127.0.0.1:7777",
 	}, "daemon")
 	if err != nil {
@@ -278,3 +294,21 @@ const (
 
 // LogFile — у службы Windows нет консоли: журнал пишется в файл.
 func LogFile() string { return filepath.Join(base(), "state", "gias.log") }
+
+// stopService останавливает службу и ждёт остановки (до 20 секунд).
+func stopService(s *mgr.Service) error {
+	st, err := s.Control(svc.Stop)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < 80 && st.State != svc.Stopped; i++ {
+		time.Sleep(250 * time.Millisecond)
+		if st, err = s.Query(); err != nil {
+			return err
+		}
+	}
+	if st.State != svc.Stopped {
+		return fmt.Errorf("служба %s не остановилась", ServiceName)
+	}
+	return nil
+}
