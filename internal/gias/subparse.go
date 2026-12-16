@@ -27,6 +27,7 @@ type Server struct {
 	InPool   bool     `json:"in_pool"`
 	Excluded []string `json:"excluded"`
 	Source   string   `json:"source"` // ID подписки или OwnSource
+	Proto    string   `json:"proto"`  // протокол для показа: «VLESS · Reality», «AmneziaWG»
 	Outbound Obj      `json:"-"`
 	Key      string   `json:"-"`
 }
@@ -654,7 +655,7 @@ func ParseServers(body []byte) ([]*Server, []string) {
 		}
 		x.ob["tag"] = tag
 		servers = append(servers, &Server{Name: tag, Outbound: x.ob, Flag: nameCountry(x.name), Key: serverKey(x.ob),
-			Excluded: []string{}})
+			Proto: protoLabel(x.ob), Excluded: []string{}})
 	}
 	return servers, problems
 }
@@ -674,4 +675,39 @@ func serverKey(ob Obj) string {
 	ident, _ := json.Marshal([]string{ds(ob["type"]), host, port, cred, ds(dm(ob["tls"])["server_name"])})
 	h := sha1.Sum(ident)
 	return hex.EncodeToString(h[:])[:12]
+}
+
+// protoNames — названия протоколов для окна и CLI.
+var protoNames = map[string]string{"vless": "VLESS", "vmess": "VMess", "trojan": "Trojan",
+	"shadowsocks": "Shadowsocks", "hysteria2": "Hysteria2", "tuic": "TUIC", AWGType: "AmneziaWG"}
+
+// transportNames — транспорт V2Ray поверх TCP.
+var transportNames = map[string]string{"ws": "WS", "grpc": "gRPC", "http": "HTTP/2", "httpupgrade": "HTTPUpgrade"}
+
+// protoLabel — протокол сервера для показа: «VLESS · Reality · gRPC», «Hysteria2 · Salamander»,
+// «AmneziaWG». AmneziaWG без параметров маскировки — обычный WireGuard. Секретов в метке нет.
+func protoLabel(ob Obj) string {
+	t := ds(ob["type"])
+	if t == AWGType && !awgObfuscated(ob) {
+		return "WireGuard"
+	}
+	name := protoNames[t]
+	if name == "" {
+		return t
+	}
+	parts := []string{name}
+	if tls := dm(ob["tls"]); ds(tls["enabled"]) == "true" {
+		if ds(dm(tls["reality"])["enabled"]) == "true" {
+			parts = append(parts, "Reality")
+		} else if t != "hysteria2" && t != "tuic" { // у QUIC-протоколов TLS есть всегда
+			parts = append(parts, "TLS")
+		}
+	}
+	if tr := ds(dm(ob["transport"])["type"]); tr != "" {
+		parts = append(parts, or(transportNames[tr], tr))
+	}
+	if ds(dm(ob["obfs"])["type"]) == "salamander" {
+		parts = append(parts, "Salamander")
+	}
+	return strings.Join(parts, " · ")
 }

@@ -107,6 +107,7 @@ main { padding: 26px 32px 48px; min-width: 0; }
 .big { font: 600 24px/1.2 var(--serif); letter-spacing: .04em; }
 .muted { color: var(--muted); }
 .dim { color: var(--dim); }
+.proto { margin-top: 3px; font-size: 11.5px; letter-spacing: .04em; color: var(--dim); }
 .proxy-note { display: block; margin-top: 8px; font-size: 12px; line-height: 1.45; }
 #proxyAddr.off { color: var(--dim); }
 .proxy-warn { text-align: right; margin-top: 6px; } .proxy-warn:empty { display: none; }
@@ -451,7 +452,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
     <section class="view" id="v-servers">
       <div class="head">
         <div><h1>Серверы <span>♜</span></h1><p>Страна определяется по реальной точке выхода, а не по флагу</p></div>
-        <div class="row"><input type="text" class="search" id="srvQ" placeholder="поиск: страна, название, группа"><button class="btn" data-act="retest" title="Заново замерить задержку всех серверов и выбрать в каждой группе самый быстрый живой. 5–15 секунд, связь не прерывается">Перепроверить задержку</button></div>
+        <div class="row"><input type="text" class="search" id="srvQ" placeholder="поиск: страна, название, протокол, группа"><button class="btn" data-act="retest" title="Заново замерить задержку всех серверов и выбрать в каждой группе самый быстрый живой. 5–15 секунд, связь не прерывается">Перепроверить задержку</button></div>
       </div>
       <div class="card">
         <div class="tbl-wrap">
@@ -870,7 +871,7 @@ async function loadServers() {
 }
 function renderServers() {
   const q = $("#srvQ").value.trim().toLowerCase();
-  const rows = SERVERS.filter(s => !q || [s.name, s.exit, s.flag, s.source_label || "", ...(s.groups || [])].join(" ").toLowerCase().includes(q));
+  const rows = SERVERS.filter(s => !q || [s.name, s.exit, s.flag, s.proto || "", s.source_label || "", ...(s.groups || [])].join(" ").toLowerCase().includes(q));
   $("#srvBody").innerHTML = rows.length ? rows.map(s => {
     const mism = s.flag && s.exit && s.flag !== s.exit;
     const route = `${escE(s.flag_emoji || "·")} ${esc(s.flag || "—")} → ${escE(s.exit_emoji || "")} <b class="${mism ? "d-mid" : ""}">${esc(s.exit || "?")}</b>${s.warp ? ' <span class="tag">WARP</span>' : ""}`;
@@ -879,7 +880,8 @@ function renderServers() {
       <button class="btn sm" data-release="${esc(s.name)}" title="Вернуть сервер в автовыбор сейчас">снять</button>
       ${s.quarantine.reason ? `<div class="dim">${esc(s.quarantine.reason)}</div>` : ""}</div>` : "";
     const bad = s.bad ? `<div style="margin-top:4px"><span class="pill warn">не возит трафик</span> <span class="dim">выбран вручную: ${esc(s.bad)}</span></div>` : "";
-    return `<tr><td>${escE(s.name)}${s.alive === false && !s.delay && !s.quarantine ? ' <span class="dim">(не ответил при проверке)</span>' : ""}${qu}${bad}</td><td>${route}</td>
+    const proto = s.proto ? `<div class="proto">${esc(s.proto)}</div>` : "";
+    return `<tr><td>${escE(s.name)}${s.alive === false && !s.delay && !s.quarantine ? ' <span class="dim">(не ответил при проверке)</span>' : ""}${proto}${qu}${bad}</td><td>${route}</td>
       <td class="num"><span class="${delayCls(s.delay)}"${delayTip(s.delay)}>${delayTxt(s.delay) + (s.delay >= 600 ? " ⚠" : "")}</span></td><td>${pool}</td>
       <td>${s.source_label ? `<span class="tag gold">${escE(s.source_label)}</span>` : ""}${(s.groups || []).map(g => `<span class="tag">${escE(g)}</span>`).join("")}</td></tr>`;
   }).join("") : `<tr><td colspan="5" class="empty">ничего не найдено</td></tr>`;

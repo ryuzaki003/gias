@@ -635,3 +635,24 @@ func joinAny(v any) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// awgObfuscated — у профиля есть маскировка AmneziaWG; без неё это обычный WireGuard
+// (H1–H4 = 1–4 — заголовки WireGuard).
+func awgObfuscated(ob Obj) bool {
+	for _, k := range []string{"jc", "s1", "s2", "s3", "s4"} {
+		if v := ds(ob[k]); v != "" && v != "0" {
+			return true
+		}
+	}
+	for i, k := range []string{"h1", "h2", "h3", "h4"} {
+		if v := ds(ob[k]); v != "" && v != strconv.Itoa(i+1) {
+			return true
+		}
+	}
+	for _, k := range []string{"i1", "i2", "i3", "i4", "i5", "header_protection_key", "content_padding_addition"} {
+		if v := ds(ob[k]); v != "" && v != "0" {
+			return true
+		}
+	}
+	return false
+}

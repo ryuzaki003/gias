@@ -335,3 +335,42 @@ func TestAWGConfigCheck(t *testing.T) {
 		t.Fatalf("предупреждения: %s", w)
 	}
 }
+
+func TestProtoLabel(t *testing.T) {
+	const id = "11111111-2222-3333-4444-555555555555"
+	plainWG := "# WG\n[Interface]\nPrivateKey = " + kPriv + "\nAddress = 10.8.1.4/32\n" +
+		"[Peer]\nPublicKey = " + kPub + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = 203.0.113.9:51820\n"
+	links := strings.Join([]string{
+		"vless://" + id + "@203.0.113.1:443?security=reality&sni=example.com&pbk=" + strings.TrimRight(strings.NewReplacer("+", "-", "/", "_").Replace(kPub), "=") + "&sid=ab&type=grpc&serviceName=x#R",
+		"vless://" + id + "@203.0.113.2:443?security=tls&sni=example.com&type=ws&path=/w#T",
+		"vless://" + id + "@203.0.113.3:80?security=none#N",
+		"trojan://secret@203.0.113.4:443?sni=example.com#Tr",
+		"hysteria2://secret@203.0.113.5:443?sni=example.com&obfs=salamander&obfs-password=p#H",
+		awgConf("AWG", "203.0.113.6"),
+		plainWG,
+	}, "\n")
+	servers, problems := ParseServers([]byte(links))
+	if len(problems) > 0 {
+		t.Fatalf("проблемы: %v", problems)
+	}
+	want := map[string]string{
+		"R": "VLESS · Reality · gRPC", "T": "VLESS · TLS · WS", "N": "VLESS", "Tr": "Trojan · TLS",
+		"H": "Hysteria2 · Salamander", "AWG": "AmneziaWG", "WG": "WireGuard",
+	}
+	got := map[string]string{}
+	for _, s := range servers {
+		got[s.Name] = s.Proto
+	}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s: протокол %q, нужно %q", name, got[name], w)
+		}
+	}
+	for _, s := range servers { // метка — без ключей
+		for _, k := range []string{kPriv, kPSK, kHPK, "secret"} {
+			if strings.Contains(s.Proto, k) {
+				t.Errorf("%s: секрет в метке протокола", s.Name)
+			}
+		}
+	}
+}

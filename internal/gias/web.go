@@ -289,6 +289,10 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			row["flag_emoji"], row["exit_emoji"], row["delay"], row["groups"], row["type"] =
 				fe, ee, lastDelay(proxies, s.Name), gs, proxies[s.Name].Type
 			row["source_label"] = srcLabel[s.Source]
+			// серверы из state.json прошлых версий — без протокола до ближайшего обновления
+			if t := proxies[s.Name].Type; s.Proto == "" && t != "" && t != "Unknown" {
+				row["proto"] = t
+			}
 			if why := d.health.badReason(s.Name, time.Now()); why != "" {
 				row["bad"] = why
 			}

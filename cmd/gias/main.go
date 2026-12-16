@@ -294,7 +294,7 @@ func cmdStatus(args []string) error {
 		if err := c.Get("/api/servers", &r); err != nil {
 			return err
 		}
-		fmt.Printf("\n  %-48s %-4s %-6s пул\n", "Сервер", "флаг", "выход")
+		fmt.Printf("\n  %-40s %-24s %-4s %-6s пул\n", "Сервер", "протокол", "флаг", "выход")
 		for _, sv := range r.Servers {
 			mark := "✓"
 			if !sv.InPool {
@@ -303,7 +303,7 @@ func cmdStatus(args []string) error {
 			if sv.Alive != nil && !*sv.Alive {
 				mark += " (нет ответа)"
 			}
-			fmt.Printf("  %-48s %-4s %-6s %s\n", cut(sv.Name, 48), or(sv.Flag, "—"), or(sv.Exit, "?"), mark)
+			fmt.Printf("  %-40s %-24s %-4s %-6s %s\n", cut(sv.Name, 40), cut(or(sv.Proto, "—"), 24), or(sv.Flag, "—"), or(sv.Exit, "?"), mark)
 		}
 	}
 	return nil
