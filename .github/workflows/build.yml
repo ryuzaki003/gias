@@ -1,5 +1,5 @@
 # Сборка gias для Linux, Windows и macOS на машинах GitHub и выкладка в Releases.
-#   тег v*  (git tag v0.3.1 && git push origin v0.3.1) — собрать и опубликовать релиз
+#   тег v*  (git tag v0.3.2 && git push origin v0.3.2) — собрать и опубликовать релиз
 #   Actions → build → Run workflow                     — только собрать (файлы в Artifacts)
 # Окно Tauri собирается только на своей системе, поэтому три машины.
 name: build
@@ -14,7 +14,7 @@ permissions:
 
 env:
   # версия — из тега (v0.2.0 → 0.2.0), иначе как в tauri.conf.json
-  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.1' }}
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.2' }}
 
 jobs:
   linux:
