@@ -205,6 +205,7 @@ type status struct {
 	Groups     []gias.LiveGroup `json:"groups"`
 	Down       []string         `json:"down"`
 	VPNOff     bool             `json:"vpn_off"`
+	Configured bool             `json:"configured"`
 	Events     []gias.Event     `json:"events"`
 	Version    map[string]string
 	Proxy      struct {
@@ -627,7 +628,8 @@ func cmdWatch(args []string) error {
 				notify("sing-box не запускается", al.Alert.Text+" — откройте gias → «Нет сети?»", true)
 				alertSeen = al.Alert.TS
 			}
-			up := s.Services.SingBox.Active == "active" || s.VPNOff // выключен намеренно — не тревога
+			// выключен намеренно или подписки ещё нет (конфига нет — sing-box и не должен работать) — не тревога
+			up := s.Services.SingBox.Active == "active" || s.VPNOff || !s.Configured
 			if !up && !sbDown {
 				notify("sing-box не работает", "Интернет заблокирован kill switch'ем до перезапуска", true)
 			} else if up && sbDown {

@@ -67,12 +67,19 @@ if [[ -n $USR ]]; then
 else
     gias token >/dev/null
     echo "ключ доступа создан; запишите его пользователю: sudo gias token --install-for ИМЯ"
+    echo "уведомления о сбоях: этот пользователь включает их сам — systemctl --user enable --now gias-watch"
 fi
 
 systemctl enable gias.service gias-killswitch.service >/dev/null 2>&1
+# сторож — тому, кому выдан ключ: без ключа он не подключится к службе
+user_ctl daemon-reload
+user_ctl enable gias-watch.service
 
 if [[ ! -f /etc/gias/settings.json ]]; then
     systemctl restart gias.service
+    # сторож — когда служба уже отвечает: иначе первым замером он поднимет ложное «gias не отвечает»
+    for _ in $(seq 30); do gias status >/dev/null 2>&1 && break; sleep 0.5; done
+    user_ctl start gias-watch.service
     echo
     echo "Установлено. Дальше: sudo gias setup <ссылка на подписку>"
     exit 0
@@ -98,8 +105,7 @@ if [[ -z $ok ]]; then
 fi
 echo "✓ sing-box работает, туннель gias0 поднят"
 
-user_ctl daemon-reload
-user_ctl try-restart gias-watch.service
+user_ctl restart gias-watch.service   # служба уже отвечает — сторож не поднимет ложную тревогу
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
 [[ -n $USR ]] && sudo -u "$USR" kbuildsycoca6 >/dev/null 2>&1 || true   # KDE: меню и значки окон сразу
 gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
