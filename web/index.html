@@ -1067,6 +1067,7 @@ function targetOptions(t) {
   if ((T.sources || []).length) h += `<optgroup label="Подписки и свои серверы">` + T.sources.map(x => opt("sub:" + x.id, `${x.label} — серверов: ${x.count}`)).join("") + `</optgroup>`;
   if (T.special.length) h += `<optgroup label="Особые серверы (вне общего пула)">` + T.special.map(n => opt("name:" + n, "★ " + n)).join("") + `</optgroup>`;
   const custom = !known && t.value;
+  h += `<optgroup label="Мимо VPN">` + opt("direct:", "Напрямую, мимо VPN — с вашим настоящим IP") + `</optgroup>`;
   h += `<optgroup label="Другое"><option value="custom"${custom ? " selected" : ""}>Свой фильтр по названию сервера…</option></optgroup>`;
   return {html: h, custom};
 }
@@ -1096,7 +1097,7 @@ function renderPairs() {
         <label class="f"><span>Через что</span><select data-f="target">${to.html}</select></label>
         <label class="f" ${to.custom || p.target.type === "name" && !META.targets.special.includes(p.target.value) ? "" : 'style="display:none"'} data-customwrap><span>Подстрока названия сервера</span><input type="text" data-f="custom" value="${esc(p.target.type === "name" ? p.target.value : "")}" placeholder="например НЕЙРОСЕТИ"></label>
       </div>
-      <div class="${n === 0 ? "d-bad" : n === 1 ? "d-mid" : "dim"}">${n == null ? "" : n === 0 ? "Сейчас под эту цель не подходит ни один сервер — сервисы будут заблокированы" : n === 1 ? "В цели один сервер — запаса нет" : "Серверов в цели: " + n}</div>
+      <div class="${n === 0 ? "d-bad" : n === 1 ? "d-mid" : "dim"}">${p.target.type === "direct" ? "Напрямую: без VPN, с вашим настоящим IP и минимальной задержкой (игры). Kill switch это пропускает." : n == null ? "" : n === 0 ? "Сейчас под эту цель не подходит ни один сервер — сервисы будут заблокированы" : n === 1 ? "В цели один сервер — запаса нет" : "Серверов в цели: " + n}</div>
     </div>`;
   }).join("");
   $$(".pair", box).forEach(el => {
@@ -1144,7 +1145,7 @@ async function loadJob() {
   $("#jobTitle").textContent = `${job.title} · начато ${dt(job.started)}`;
   $("#jobState").innerHTML = job.running ? `<span class="pill warn">выполняется…</span>` : job.rc === 0 ? `<span class="pill ok">готово</span>` : `<span class="pill bad">ошибка (код ${job.rc})</span>`;
   const atBottom = con.scrollHeight - con.scrollTop - con.clientHeight < 40;
-  con.innerHTML = job.lines.map(l => `<div class="${lineCls(l)}">${escE(l)}</div>`).join("");
+  con.innerHTML = (job.lines || []).map(l => `<div class="${lineCls(l)}">${escE(l)}</div>`).join("");
   if (atBottom) con.scrollTop = con.scrollHeight;
   if (jobFollow && !job.running) {
     jobFollow = false;

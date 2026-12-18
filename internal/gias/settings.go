@@ -76,7 +76,8 @@ var (
 // ---------------------------------------------------------------- настройки
 
 type Target struct {
-	Type  string `json:"type"` // country | name | sub (подписка по ID или OwnSource — свои серверы)
+	// country | name | sub (подписка по ID или OwnSource — свои серверы) | direct (мимо VPN)
+	Type  string `json:"type"`
 	Value string `json:"value"`
 }
 
@@ -423,8 +424,10 @@ func ValidateSettings(raw json.RawMessage) (Settings, error) {
 				return s, failf("пара %d: пустое название сервера", n)
 			}
 			p.Target.Value = v
+		case "direct": // мимо VPN, с настоящим IP: например игры — ради задержки
+			p.Target.Value = ""
 		default:
-			return s, failf("пара %d: цель — страна, подписка или сервер по названию", n)
+			return s, failf("пара %d: цель — страна, подписка, сервер по названию или «напрямую»", n)
 		}
 	}
 	return s, nil

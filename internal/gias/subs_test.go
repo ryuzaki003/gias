@@ -131,7 +131,8 @@ func TestMultipleSubscriptionsOffline(t *testing.T) {
 	st.Subscriptions[0].ID, st.Subscriptions[1].ID = "aaa", "bbb"
 	st.Servers = []string{vless("9.9.9.9", "Мой сервер")}
 	st.Pairs = []Pair{{Services: []string{}, Domains: []string{"example.org"}, Processes: []string{},
-		Target: Target{Type: "sub", Value: "bbb"}}}
+		Target: Target{Type: "sub", Value: "bbb"}},
+		{Services: []string{}, Domains: []string{}, Processes: []string{"dota2"}, Target: Target{Type: "direct"}}}
 	st.PoolExclude.Countries = []string{}
 	if err := SaveSettings(st); err != nil {
 		t.Fatal(err)
@@ -201,7 +202,7 @@ func TestMultipleSubscriptionsOffline(t *testing.T) {
 		t.Errorf("группа %s: %v", gb, got)
 	}
 	route := dm(cfg["route"])
-	var youtubeVia, pairVia string
+	var youtubeVia, pairVia, gameVia string
 	var direct []string
 	for _, x := range da(route["rules"]) {
 		rule := dm(x)
@@ -218,6 +219,21 @@ func TestMultipleSubscriptionsOffline(t *testing.T) {
 		if slices.Contains(da(rule["domain_suffix"]), any("example.org")) {
 			pairVia = ds(rule["outbound"])
 		}
+		if slices.Contains(da(rule["process_name"]), any("dota2")) {
+			gameVia = ds(rule["outbound"])
+		}
+	}
+	if gameVia != "direct" {
+		t.Errorf("пара «dota2 → напрямую» идёт через %q", gameVia)
+	}
+	gameDNS := ""
+	for _, x := range da(dm(cfg["dns"])["rules"]) {
+		if rule := dm(x); slices.Contains(da(rule["process_name"]), any("dota2")) {
+			gameDNS = ds(rule["server"])
+		}
+	}
+	if gameDNS != "dns-direct" {
+		t.Errorf("DNS пары «напрямую» — %q, ждали dns-direct", gameDNS)
 	}
 	if youtubeVia != "" {
 		t.Errorf("список провайдера «через VPN» в правилах (через %q) — они не используются", youtubeVia)
@@ -251,6 +267,11 @@ func TestValidateSettingsFromPage(t *testing.T) {
 	}
 	if len(s.Subscriptions) != 1 || s.Subscriptions[0].ID != "a1b2c3" || len(s.Servers) != 1 {
 		t.Fatalf("%+v", s)
+	}
+	// «напрямую» — значение цели не нужно, присланное отбрасывается
+	direct := `{"subscriptions":[` + sub + `],"pairs":[{"services":[],"domains":[],"processes":["dota2.exe"],"target":{"type":"direct","value":"x"}}]}`
+	if s, err := ValidateSettings(json.RawMessage(direct)); err != nil || s.Pairs[0].Target != (Target{Type: "direct"}) {
+		t.Fatalf("пара «напрямую»: %v %+v", err, s.Pairs)
 	}
 	bad := map[string]string{
 		"одна ссылка дважды":        `{"subscriptions":[` + sub + `,` + strings.Replace(sub, "a1b2c3", "d4e5f6", 1) + `]}`,

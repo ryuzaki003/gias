@@ -76,7 +76,7 @@ func (j *Jobs) View() *Job {
 		return nil
 	}
 	c := *j.cur
-	c.Lines = append([]string(nil), j.cur.Lines...)
+	c.Lines = append([]string{}, j.cur.Lines...) // пустой журнал — [], а не null: окно перебирает строки
 	return &c
 }
 

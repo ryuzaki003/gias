@@ -241,6 +241,19 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 		}
 		names = append(names, pair.Domains...)
 		names = append(names, pair.Processes...)
+		if pair.Target.Type == "direct" {
+			// мимо VPN: sing-box отправляет напрямую (kill switch пропускает его соединения),
+			// DNS — прямой, чтобы игры и CDN выбирали ближние к вам серверы
+			m := cloneObj(matchRoute)
+			m["outbound"] = "direct"
+			routeRules = append(routeRules, m)
+			if len(matchSite) > 0 {
+				m := cloneObj(matchSite)
+				m["server"] = "dns-direct"
+				dnsRules = append(dnsRules, m)
+			}
+			continue
+		}
 		if len(members) == 0 {
 			problems = append(problems, fmt.Sprintf("цель %s: нет серверов — %s заблокированы", label, strings.Join(names, ", ")))
 			m := cloneObj(matchRoute)
