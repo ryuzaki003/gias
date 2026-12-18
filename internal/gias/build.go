@@ -1,9 +1,14 @@
 package gias
 
 import (
+	"bytes"
 	"fmt"
+	"net"
 	"net/url"
+	"os"
 	"strings"
+
+	"gias/internal/platform"
 )
 
 // Group — группа пары «сервисы → цель» в state.json.
@@ -161,6 +166,7 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 	dnsRules := []any{}
 	routeRules := []any{
 		Obj{"action": "sniff"},
+		Obj{"inbound": []any{dnsInTag}, "action": "hijack-dns"},
 		Obj{"protocol": "dns", "action": "hijack-dns"},
 		Obj{"inbound": []any{"gias-in"}, "outbound": PoolTag},
 		Obj{"ip_is_private": true, "outbound": "direct"},
@@ -353,10 +359,13 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 	}
 	inbounds := []any{
 		Obj{"type": "tun", "tag": "tun-in", "interface_name": TunName,
-			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500, // TunDNS — в этой подсети
+			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500,
 			// auto_route сам пускает локалку/docker мимо TUN, а DNS (порт 53) — всегда в TUN
 			"auto_route": true, "strict_route": true, "stack": "mixed"},
 		Obj{"type": "mixed", "tag": "gias-in", "listen": LocalProxyHost, "listen_port": LocalProxyPort},
+	}
+	if r.dnsInbound(st) { // «DNS через VPN» на macOS
+		inbounds = append(inbounds, Obj{"type": "direct", "tag": dnsInTag, "listen": SystemDNSAddr, "listen_port": 53})
 	}
 	if Sandbox { // туннель без прав не создать
 		inbounds = inbounds[1:]
@@ -380,4 +389,29 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 		stateGroups = []Group{}
 	}
 	return config, stateGroups, problems, nil
+}
+
+// dnsInbound — принимать ли DNS на SystemDNSAddr:53 («DNS через VPN», macOS). Если порт
+// занят чужой программой, sing-box не запустился бы вовсе — тогда без приёма DNS (и без
+// подмены: её ставят, только когда приём в конфиге есть).
+func (r *run) dnsInbound(st Settings) bool {
+	if !st.SystemDNS || !platform.SystemDNSSupported || Sandbox {
+		return false
+	}
+	if configHasDNSIn() {
+		return true // порт держит наш же sing-box
+	}
+	c, err := net.ListenPacket("udp", net.JoinHostPort(SystemDNSAddr, "53"))
+	if err != nil {
+		r.Log("⚠️  DNS через VPN не включён: порт 53 на %s занят другой программой", SystemDNSAddr)
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// configHasDNSIn — есть ли в текущем конфиге приём DNS для «DNS через VPN».
+func configHasDNSIn() bool {
+	b, err := os.ReadFile(ConfigPath)
+	return err == nil && bytes.Contains(b, []byte(`"`+dnsInTag+`"`))
 }

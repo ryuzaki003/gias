@@ -527,7 +527,7 @@ func (d *Daemon) wantSystemDNS() bool {
 	d.mu.Lock()
 	paused := d.paused
 	d.mu.Unlock()
-	return st.SystemDNS && !VPNOff() && !paused && d.core.Running() && platform.TunExists(TunName)
+	return st.SystemDNS && !VPNOff() && !paused && d.core.Running() && platform.TunExists(TunName) && configHasDNSIn()
 }
 
 var (
@@ -545,7 +545,7 @@ func (d *Daemon) applySystemDNS() error {
 	defer sysDNSMu.Unlock()
 	var err error
 	if d.wantSystemDNS() {
-		err = platform.SetSystemDNS(TunDNS)
+		err = platform.SetSystemDNS(SystemDNSAddr)
 	} else if platform.SystemDNSActive() {
 		err = platform.ClearSystemDNS()
 	}
@@ -577,14 +577,22 @@ func (d *Daemon) setSystemDNS(on bool) error {
 	if err != nil {
 		return err
 	}
-	if st.SystemDNS != on {
+	changed := st.SystemDNS != on
+	if changed {
 		st.SystemDNS = on
 		if err := SaveSettings(st); err != nil {
 			return err
 		}
 	}
+	// выключение: подмена снимается сразу; включение: подмена встанет, когда sing-box
+	// с приёмом DNS перезапустится (проверка раз в 5 секунд)
 	if err := d.applySystemDNS(); err != nil {
 		return Fail{err.Error()}
+	}
+	if changed || on && !configHasDNSIn() {
+		if _, err := d.startUpdate("DNS через VPN: сборка конфига", UpdateOpts{NoProbe: true, Offline: true}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
