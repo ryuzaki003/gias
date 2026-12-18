@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +144,12 @@ func (d *Daemon) active() bool {
 	return !paused && !VPNOff() && d.core.Running()
 }
 
+// setAlert — тревога для окна и сторожа. Та же тревога (служба повторяет запуск sing-box
+// каждые 10 секунд) время не меняет: новое время — новое уведомление.
 func setAlert(kind, text string) {
+	if a := readAlert(); a != nil && a.Kind == kind && a.Text == text {
+		return
+	}
 	writeJSON(AlertPath, Alert{kind, text, time.Now().Unix()}, 0o644)
 }
 
@@ -197,6 +203,13 @@ func RunDaemon() error {
 	d.token = tok
 
 	st, _ := LoadSettings()
+	if (VPNOff() || !st.KillSwitch) && d.ks.Active() {
+		// остался от прошлого запуска (Windows: фильтры постоянные), а сейчас не нужен
+		log.Print("gias: kill switch выключен — снимаю оставшиеся правила")
+		if err := d.ks.Disable(); err != nil {
+			log.Printf("⚠️  kill switch не снялся: %v", err)
+		}
+	}
 	if VPNOff() {
 		log.Print("gias: VPN выключен пользователем — туннель и kill switch не поднимаю")
 	} else if st.KillSwitch && exists(ConfigPath) && platform.Prefix == "" {
@@ -207,6 +220,10 @@ func RunDaemon() error {
 	}
 	if !VPNOff() {
 		d.startCore()
+	}
+	d.applySystemDNS() // и снять подмену, оставшуюся от прошлого запуска, если она не нужна
+	if platform.SystemDNSSupported {
+		go d.watchSystemDNS()
 	}
 	go d.supervise()
 	go d.scheduler()
@@ -225,6 +242,9 @@ func RunDaemon() error {
 		case err = <-errc:
 		}
 		d.saveDelays()
+		if platform.SystemDNSActive() { // без службы sing-box не ответит — вернуть прежний DNS
+			platform.ClearSystemDNS()
+		}
 		d.core.Stop() // kill switch остаётся: без службы трафик мимо VPN не уходит
 		return err
 	})
@@ -497,6 +517,78 @@ func (d *Daemon) setKillSwitch(on bool) error {
 	return nil
 }
 
+// wantSystemDNS — нужна ли сейчас подмена DNS (macOS): включена в настройках, VPN работает,
+// sing-box и туннель есть. Без sing-box подмена оставила бы систему без DNS.
+func (d *Daemon) wantSystemDNS() bool {
+	if !platform.SystemDNSSupported || platform.Prefix != "" {
+		return false
+	}
+	st, _ := LoadSettings()
+	d.mu.Lock()
+	paused := d.paused
+	d.mu.Unlock()
+	return st.SystemDNS && !VPNOff() && !paused && d.core.Running() && platform.TunExists(TunName)
+}
+
+var (
+	sysDNSMu      sync.Mutex
+	sysDNSLastErr string
+)
+
+// applySystemDNS ставит или снимает подмену DNS по wantSystemDNS. Ошибку пишет в журнал
+// один раз, а не при каждой проверке.
+func (d *Daemon) applySystemDNS() error {
+	if !platform.SystemDNSSupported {
+		return nil
+	}
+	sysDNSMu.Lock()
+	defer sysDNSMu.Unlock()
+	var err error
+	if d.wantSystemDNS() {
+		err = platform.SetSystemDNS(TunDNS)
+	} else if platform.SystemDNSActive() {
+		err = platform.ClearSystemDNS()
+	}
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if msg != "" && msg != sysDNSLastErr {
+		log.Printf("⚠️  DNS через VPN: %s", msg)
+	}
+	sysDNSLastErr = msg
+	return err
+}
+
+// watchSystemDNS — раз в 5 секунд: подмену могла переписать система (новая сеть, DHCP),
+// а sing-box — остановиться.
+func (d *Daemon) watchSystemDNS() {
+	for range time.Tick(5 * time.Second) {
+		d.applySystemDNS()
+	}
+}
+
+// setSystemDNS — настройка «DNS через VPN» (macOS).
+func (d *Daemon) setSystemDNS(on bool) error {
+	if !platform.SystemDNSSupported {
+		return Fail{"DNS через VPN нужен только на macOS: здесь DNS и так идёт через туннель"}
+	}
+	st, err := LoadSettings()
+	if err != nil {
+		return err
+	}
+	if st.SystemDNS != on {
+		st.SystemDNS = on
+		if err := SaveSettings(st); err != nil {
+			return err
+		}
+	}
+	if err := d.applySystemDNS(); err != nil {
+		return Fail{err.Error()}
+	}
+	return nil
+}
+
 // vpnOff — выключить VPN: остановить sing-box, снять kill switch, запомнить (до включения).
 // Настройка kill switch не меняется — при включении VPN он вернётся, как был.
 func (d *Daemon) vpnOff() error {
@@ -511,6 +603,7 @@ func (d *Daemon) vpnOff() error {
 	d.paused = false
 	d.down, d.misses = map[string]bool{}, map[string]int{}
 	d.mu.Unlock()
+	d.applySystemDNS() // VPN выключен — прежний DNS
 	return nil
 }
 
@@ -535,6 +628,7 @@ func (d *Daemon) vpnOn() error {
 	if !d.tunUp(15 * time.Second) {
 		return Fail{"sing-box запущен, но туннель не поднялся — смотрите «Нет сети?»"}
 	}
+	d.applySystemDNS()
 	return nil
 }
 
@@ -547,6 +641,7 @@ func (d *Daemon) wifiLogin() (string, error) {
 		return "", err
 	}
 	d.core.Stop()
+	d.applySystemDNS() // страница входа в Wi-Fi работает через DNS этой сети
 	return "Защита снята до входа в сеть: kill switch и sing-box остановлены. Откройте в браузере " +
 		"http://neverssl.com — появится страница входа в Wi-Fi. Затем нажмите «Вернуть защиту».", nil
 }
@@ -618,6 +713,7 @@ func (d *Daemon) recoveryInfo() map[string]any {
 		"sing_box": sb, "tun": platform.TunExists(TunName), "killswitch": ks,
 		"killswitch_how": d.ks.Describe(), "config_error": cfgErr, "alert": al, "sub_cache": sub,
 		"journal": d.core.Logs(12), "wifi": wifi, "vpn_off": VPNOff(),
+		"os": runtime.GOOS, // команды «если окно не открывается» — для этой системы
 	}
 }
 

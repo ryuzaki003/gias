@@ -49,12 +49,16 @@ sudo gias token --install-for $USER        — восстановить ключ
 gias recover                               — что делать, если пропал интернет`,
   windows: `Get-Service gias                           — работает ли служба (PowerShell)
 Restart-Service gias                       — перезапустить её (от имени администратора)
+gias killswitch off                        — интернет без VPN, если служба не запускается
+                                             (терминал от имени администратора; если gias не находится —
+                                             & "C:\\Program Files\\gias\\gias.exe" killswitch off)
 Журнал службы: %ProgramData%\\gias\\state\\gias.log
-Kill switch на Windows работает внутри службы: если она остановлена, трафик идёт напрямую`,
+Kill switch на Windows остаётся и без службы: пока он включён, интернета без неё нет`,
   macos: `sudo launchctl print system/com.gias.daemon        — работает ли служба
 sudo launchctl kickstart -k system/com.gias.daemon  — перезапустить её
 tail -n 50 /Library/Logs/gias.log                   — журнал службы
-sudo gias killswitch off                            — интернет без VPN прямо сейчас`,
+sudo gias killswitch off                            — интернет без VPN прямо сейчас
+sudo gias dns off                                   — вернуть обычный DNS («DNS через VPN»)`,
 };
 $("hints").textContent = HINTS[G.os] || HINTS.linux;
 if (G.canInstall) { $("install").hidden = false; $("installBtn").hidden = false; }

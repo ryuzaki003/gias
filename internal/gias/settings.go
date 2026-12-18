@@ -135,6 +135,9 @@ type Settings struct {
 	IPv6  bool `json:"ipv6"` // false: DNS отдаёт только IPv4
 	// KillSwitch — включать ли kill switch при запуске службы.
 	KillSwitch bool `json:"killswitch"`
+	// SystemDNS — macOS: пока VPN работает, направлять DNS системы в туннель, к sing-box
+	// (иначе запросы программ идут к DNS из настроек сети мимо туннеля). По умолчанию выключено.
+	SystemDNS bool `json:"system_dns"`
 }
 
 func DefaultSettings() Settings {

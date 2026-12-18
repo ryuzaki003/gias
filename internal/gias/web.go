@@ -215,6 +215,7 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 	st, hasState := LoadState()
 	switch path {
 	case "/api/status":
+		st0, _ := LoadSettings()
 		var proxies map[string]proxyInfo
 		apiOK := false
 		var traffic any
@@ -253,6 +254,9 @@ func (ws *webServer) apiGet(path string, r *http.Request) (any, error) {
 			"ru_source": st.RuSource, "ru_label": st.RuLabel, "problems": problems, "groups": groups, "traffic": traffic,
 			"down": d.downGroups(), "job": d.jobs.View().Brief(), "vpn_off": VPNOff(),
 			"events": d.eventList(),
+			// macOS: DNS системы через туннель — включён ли в настройках и стоит ли подмена сейчас
+			"system_dns": map[string]any{"supported": platform.SystemDNSSupported, "on": st0.SystemDNS,
+				"active": platform.SystemDNSActive()},
 			// локальный прокси для программ, которым нужен прокси явно (SOCKS5 и HTTP, без пароля)
 			"proxy":   map[string]any{"host": LocalProxyHost, "port": LocalProxyPort},
 			"version": map[string]string{"gias": Version, "sing_box": core.Version()},
@@ -433,6 +437,11 @@ func (ws *webServer) apiPost(path string, data map[string]json.RawMessage) (any,
 			return map[string]any{"ok": true}, nil
 		case "killswitch_on", "killswitch_off":
 			if err := d.setKillSwitch(a == "killswitch_on"); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true}, nil
+		case "system_dns_on", "system_dns_off":
+			if err := d.setSystemDNS(a == "system_dns_on"); err != nil {
 				return nil, err
 			}
 			return map[string]any{"ok": true}, nil

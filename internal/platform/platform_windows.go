@@ -3,8 +3,8 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -13,12 +13,13 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
+	"gias/internal/platform/wfp"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
-	"golang.zx2c4.com/wireguard/windows/tunnel/firewall"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
@@ -162,20 +163,19 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 
 // ---------------------------------------------------------------- kill switch: WFP
 
-// Фильтры Windows Filtering Platform: наружу — только процесс gias (соединения с VPN-серверами),
-// туннель, loopback, DHCP и NDP. Сессия WFP динамическая: фильтры живут, пока работает служба
-// gias. Если служба упадёт, Windows перезапустит её (настройки восстановления службы).
-type wfpKillSwitch struct {
-	mu     sync.Mutex
-	active bool
-}
+// Фильтры Windows Filtering Platform (internal/platform/wfp): наружу — только служба gias
+// (соединения с VPN-серверами и «напрямую»), туннель, loopback, локальная сеть, DHCP и NDP.
+// Фильтры постоянные: остаются, если служба остановлена или упала, и после перезагрузки;
+// с загрузки Windows до запуска BFE сеть закрывают фильтры загрузки. Снимает их только
+// Disable — служба по команде, gias killswitch off, удаление службы.
+type wfpKillSwitch struct{ mu sync.Mutex }
 
 var ks = &wfpKillSwitch{}
 
 func NewKillSwitch() KillSwitch { return ks }
 
 func (*wfpKillSwitch) Describe() string {
-	return "Windows Filtering Platform (фильтры службы gias)"
+	return "Windows Filtering Platform (постоянные фильтры gias)"
 }
 
 func (k *wfpKillSwitch) Enable(tun string) error {
@@ -187,9 +187,8 @@ func (k *wfpKillSwitch) Enable(tun string) error {
 			luid = uint64(l)
 		}
 	}
-	firewall.DisableFirewall() // пересоздать с актуальным туннелем
-	if err := firewall.EnableFirewall(luid, false, []netip.Addr(nil)); err != nil {
-		k.active = false
+	bootErr, err := wfp.Enable(luid) // прежние фильтры заменяются в той же транзакции
+	if err != nil {
 		if errors.Is(err, windows.ERROR_NO_SUCH_GROUP) {
 			// фильтр WFP пропускает процесс по SID службы (NT SERVICE\gias): без него не включить
 			return errors.New("kill switch работает только из службы gias с собственным SID — " +
@@ -197,26 +196,38 @@ func (k *wfpKillSwitch) Enable(tun string) error {
 		}
 		return fmt.Errorf("WFP: %v", err)
 	}
-	k.active = true
+	if bootErr != nil {
+		log.Printf("⚠️  kill switch: фильтры загрузки не встали (%v) — в первые секунды загрузки Windows сеть не закрыта", bootErr)
+	}
 	return nil
 }
 
 func (k *wfpKillSwitch) Disable() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	firewall.DisableFirewall()
-	k.active = false
+	if err := wfp.Disable(); err != nil {
+		return fmt.Errorf("WFP: %v", err)
+	}
 	return nil
 }
 
 func (k *wfpKillSwitch) Active() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.active
+	on, err := wfp.Active()
+	return err == nil && on
 }
 
-// InstallService регистрирует службу gias (автозапуск, перезапуск при сбое) и запускает её.
+// InstallService регистрирует службу gias (автозапуск, перезапуск при сбое), запускает её
+// и добавляет папку программы в системный PATH (команда gias в новых окнах терминала).
 func InstallService(exe string) error {
+	if err := addToPath(filepath.Dir(exe)); err != nil {
+		log.Printf("⚠️  папка gias не добавлена в PATH: %v", err)
+	}
+	return installService(exe)
+}
+
+func installService(exe string) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -249,32 +260,112 @@ func InstallService(exe string) error {
 	s, err := m.CreateService(ServiceName, exe, mgr.Config{
 		DisplayName: "gias VPN", StartType: mgr.StartAutomatic,
 		// свой SID (NT SERVICE\gias): по нему фильтры kill switch (WFP) пропускают саму службу
-		SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED,
+		SidType:     windows.SERVICE_SID_TYPE_UNRESTRICTED,
 		Description: "VPN (встроенный sing-box), kill switch, интерфейс на 127.0.0.1:7777",
 	}, "daemon")
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	// упала — перезапустить через 2 секунды (фильтры WFP живут, пока работает служба)
+	// упала — перезапустить через 2 секунды (kill switch на это время остаётся: фильтры постоянные)
 	s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 2 * time.Second},
 		{Type: mgr.ServiceRestart, Delay: 2 * time.Second}, {Type: mgr.ServiceRestart, Delay: 5 * time.Second}}, 60)
 	return s.Start()
 }
 
 func UninstallService() error {
+	if exe, err := os.Executable(); err == nil {
+		if err := removeFromPath(filepath.Dir(exe)); err != nil {
+			log.Printf("⚠️  папка gias не убрана из PATH: %v", err)
+		}
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer m.Disconnect()
 	s, err := m.OpenService(ServiceName)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil // и так нет: удаление программы не должно на этом прерваться
+	}
 	if err != nil {
-		return fmt.Errorf("служба %s не установлена", ServiceName)
+		return fmt.Errorf("служба %s: %v", ServiceName, err)
 	}
 	defer s.Close()
 	s.Control(svc.Stop)
 	return s.Delete()
+}
+
+// ---------------------------------------------------------------- PATH
+
+const envKey = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
+
+// editPath меняет системный PATH: edit получает его элементы и возвращает новые (nil — не менять).
+func editPath(edit func([]string) []string) error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, envKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	cur, _, err := k.GetStringValue("Path")
+	if err != nil && err != registry.ErrNotExist {
+		return err
+	}
+	var parts []string
+	for _, p := range strings.Split(cur, ";") {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	next := edit(parts)
+	if next == nil {
+		return nil
+	}
+	if err := k.SetExpandStringValue("Path", strings.Join(next, ";")); err != nil {
+		return err
+	}
+	broadcastEnvChange()
+	return nil
+}
+
+func samePath(a, b string) bool {
+	return strings.EqualFold(strings.TrimRight(a, `\`), strings.TrimRight(b, `\`))
+}
+
+func addToPath(dir string) error {
+	return editPath(func(parts []string) []string {
+		for _, p := range parts {
+			if samePath(p, dir) {
+				return nil
+			}
+		}
+		return append(parts, dir)
+	})
+}
+
+func removeFromPath(dir string) error {
+	return editPath(func(parts []string) []string {
+		out := parts[:0:0]
+		for _, p := range parts {
+			if !samePath(p, dir) {
+				out = append(out, p)
+			}
+		}
+		if len(out) == len(parts) {
+			return nil
+		}
+		return out
+	})
+}
+
+// broadcastEnvChange — сообщить программам (Проводник, новые терминалы), что PATH изменился.
+func broadcastEnvChange() {
+	env, _ := windows.UTF16PtrFromString("Environment")
+	const hwndBroadcast, wmSettingChange, smtoAbortIfHung = 0xffff, 0x001A, 0x0002
+	var result uintptr
+	windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(
+		hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 5000,
+		uintptr(unsafe.Pointer(&result)))
 }
 
 // ---------------------------------------------------------------- подсказки для сообщений

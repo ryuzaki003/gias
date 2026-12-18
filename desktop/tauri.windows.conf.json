@@ -6,6 +6,7 @@
     "resources": {
       "../LICENSE": "licenses/gias-LICENSE.txt",
       "../licenses/amneziawg-go.txt": "licenses/amneziawg-go.txt",
+      "../licenses/wireguard-windows.txt": "licenses/wireguard-windows.txt",
       "../web/title-OFL.txt": "licenses/title-OFL.txt"
     },
     "windows": {

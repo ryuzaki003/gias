@@ -340,7 +340,7 @@ func (r *run) buildConfig(st Settings, servers []*Server, subs []*SubState, clas
 	}
 	inbounds := []any{
 		Obj{"type": "tun", "tag": "tun-in", "interface_name": TunName,
-			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500,
+			"address": []any{"198.18.0.1/30", "fdfe:dcba:9876::1/126"}, "mtu": 1500, // TunDNS — в этой подсети
 			// auto_route сам пускает локалку/docker мимо TUN, а DNS (порт 53) — всегда в TUN
 			"auto_route": true, "strict_route": true, "stack": "mixed"},
 		Obj{"type": "mixed", "tag": "gias-in", "listen": LocalProxyHost, "listen_port": LocalProxyPort},

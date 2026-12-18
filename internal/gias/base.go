@@ -72,6 +72,10 @@ var WebPort = 7777
 // TunName — интерфейс туннеля (на каждой системе свои правила имён).
 const TunName = platform.TunName
 
+// TunDNS — адрес DNS внутри туннеля (подсеть 198.18.0.1/30 в build.go): запросы к нему
+// попадают в туннель, их перехватывает sing-box (hijack-dns). macOS: «DNS через VPN».
+const TunDNS = "198.18.0.2"
+
 // Fail — ошибка, понятная пользователю.
 type Fail struct{ Msg string }
 

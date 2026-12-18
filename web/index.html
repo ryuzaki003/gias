@@ -409,6 +409,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
             <dt>sing-box</dt><dd id="svcSb">—</dd>
             <dt>Туннель gias0</dt><dd id="svcTun">—</dd>
             <dt>Kill switch</dt><dd id="svcKs">—</dd>
+            <dt class="sysdns" style="display:none" title="macOS: DNS-запросы программ — через туннель, к DNS из настроек gias">DNS через VPN</dt><dd class="sysdns" style="display:none" id="svcDns">—</dd>
           </dl>
           <div class="proxy">
             <div class="proxy-h"><span class="muted">Локальный прокси</span><button class="btn sm" id="proxyCopy" title="Скопировать адрес прокси">Копировать</button></div>
@@ -419,6 +420,7 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
           <div class="row" style="margin-top:14px">
             <button class="btn sm" data-act="restart" id="restartBtn">Перезапустить sing-box</button>
             <button class="btn sm" id="ksBtn">Kill switch</button>
+            <button class="btn sm sysdns" style="display:none" id="dnsBtn">DNS через VPN</button>
           </div>
         </div>
         <div class="card">
@@ -570,15 +572,8 @@ input[type=text], input[type=url], select, textarea { background: rgba(5,5,5,.85
       <div id="hSteps"></div>
       <div class="card section">
         <h3><span class="pc">♜</span>Если окно gias не открывается</h3>
-        <p class="muted" style="margin-top:0">То же самое из терминала (Ctrl+Alt+T):</p>
-        <pre class="mono cmds">gias recover                                  — что случилось и что делать
-gias killswitch off                           — интернет без VPN прямо сейчас
-gias update --offline                         — пересобрать конфиг из сохранённых копий
-gias recover --wifi-login                     — снять защиту, чтобы войти в публичный Wi-Fi
-gias recover --protect                        — вернуть защиту
-sudo systemctl restart gias                   — перезапустить службу (sing-box и окно)
-journalctl -u gias -n 50                      — журнал службы
-sudo gias killswitch off                      — если служба не отвечает: снять kill switch напрямую</pre>
+        <p class="muted" style="margin-top:0" id="hTermHow"></p>
+        <pre class="mono cmds" id="hCmds"></pre>
       </div>
     </section>
   </main>
@@ -732,6 +727,16 @@ async function loadStatus() {
   $("#svcKs").innerHTML = ksOn ? `<span class="pill ok">включён</span>` : `<span class="pill warn">выключен</span>`;
   $("#ksBtn").textContent = ksOn ? "Выключить kill switch" : "Включить kill switch";
   $("#ksBtn").dataset.on = ksOn ? "1" : "";
+  // macOS: DNS системы через туннель (подмена ставится, только пока VPN работает)
+  const sd = s.system_dns || {};
+  document.querySelectorAll(".sysdns").forEach(e => e.style.display = sd.supported ? "" : "none");
+  if (sd.supported) {
+    $("#svcDns").innerHTML = sd.active ? `<span class="pill ok">включён</span>`
+      : sd.on ? `<span class="pill warn">включён, ждёт VPN</span>` : `<span class="pill warn">выключен — DNS мимо туннеля</span>`;
+    $("#dnsBtn").textContent = sd.on ? "Выключить DNS через VPN" : "Включить DNS через VPN";
+    $("#dnsBtn").dataset.on = sd.on ? "1" : "";
+    $("#dnsBtn").style.display = off ? "none" : "";
+  }
   // локальный прокси: работает, пока работает sing-box (туннель для него не нужен)
   if (s.proxy) {
     const addr = `${s.proxy.host}:${s.proxy.port}`, up = !off && sv["sing-box"].active === "active";
@@ -802,6 +807,7 @@ const CONFIRM = {
   restart: ["Перезапустить sing-box?", "Связь пропадёт на пару секунд — kill switch не выпустит трафик мимо VPN."],
   wifi_login: ["Снять защиту для входа в Wi-Fi?", "kill switch и sing-box остановятся: трафик пойдёт напрямую, без VPN, пока вы не нажмёте «Вернуть защиту»."],
   vpn_off: ["Выключить VPN?", "Туннель и kill switch отключатся: трафик пойдёт напрямую, с вашим настоящим IP. VPN останется выключенным и после перезагрузки — пока вы не нажмёте «Включить VPN»."],
+  system_dns_on: ["Включить DNS через VPN?", "Пока VPN работает, DNS-запросы программ пойдут в туннель, к DNS из настроек gias, а не к DNS вашей сети. Имена, которые знает только роутер или рабочая сеть (например, nas.home), перестанут находиться. Не понравится — выключите здесь же, командой sudo gias dns off или перезагрузкой."],
   killswitch_off: ["Выключить kill switch?", "Интернет заработает без VPN, с вашим настоящим IP — пока вы не включите kill switch обратно."],
 };
 // долгие действия: кнопка показывает ход, повторно не нажимается
@@ -838,6 +844,7 @@ async function act(a) {
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act); });
 $("#ksBtn").onclick = () => act($("#ksBtn").dataset.on ? "killswitch_off" : "killswitch_on");
+$("#dnsBtn").onclick = () => act($("#dnsBtn").dataset.on ? "system_dns_off" : "system_dns_on");
 $("#proxyCopy").onclick = async () => {
   const addr = $("#proxyCopy").dataset.addr;
   if (!addr) return;
@@ -1149,6 +1156,39 @@ async function loadJob() {
 function followJob() { jobFollow = true; show("journal"); }
 
 /* ---------- нет сети ---------- */
+// команды на случай, когда окно не открывается — для системы, на которой работает служба
+const TERMINAL = {
+  linux: {how: "То же самое из терминала (Ctrl+Alt+T):", cmds:
+`gias recover                                  — что случилось и что делать
+gias killswitch off                           — интернет без VPN прямо сейчас
+gias update --offline                         — пересобрать конфиг из сохранённых копий
+gias recover --wifi-login                     — снять защиту, чтобы войти в публичный Wi-Fi
+gias recover --protect                        — вернуть защиту
+sudo systemctl restart gias                   — перезапустить службу (sing-box и окно)
+journalctl -u gias -n 50                      — журнал службы
+sudo gias killswitch off                      — если служба не отвечает: снять kill switch напрямую`},
+  windows: {how: "То же самое из терминала от имени администратора (Win+X → «Терминал (администратор)»). Если команда gias не находится — вместо gias наберите & \"C:\\Program Files\\gias\\gias.exe\":", cmds:
+`gias recover                                  — что случилось и что делать
+gias killswitch off                           — интернет без VPN прямо сейчас (и если служба не отвечает)
+gias update --offline                         — пересобрать конфиг из сохранённых копий
+gias recover --wifi-login                     — снять защиту, чтобы войти в публичный Wi-Fi
+gias recover --protect                        — вернуть защиту
+Restart-Service gias                          — перезапустить службу (sing-box и окно)
+Get-Content "$env:ProgramData\\gias\\state\\gias.log" -Tail 50   — журнал службы
+Kill switch на Windows остаётся и без службы: если она не запускается, интернета нет,
+пока вы не выполните gias killswitch off или не удалите gias («Параметры → Приложения»).`},
+  darwin: {how: "То же самое из Терминала (Cmd+Пробел → «Терминал»):", cmds:
+`gias recover                                  — что случилось и что делать
+gias killswitch off                           — интернет без VPN прямо сейчас
+sudo gias update --offline                    — пересобрать конфиг из сохранённых копий
+gias recover --wifi-login                     — снять защиту, чтобы войти в публичный Wi-Fi
+gias recover --protect                        — вернуть защиту
+sudo launchctl kickstart -k system/com.gias.daemon   — перезапустить службу
+tail -n 50 /Library/Logs/gias.log             — журнал службы
+sudo gias killswitch off                      — если служба не отвечает: снять kill switch напрямую
+sudo gias dns off                             — вернуть обычный DNS (если включали «DNS через VPN»);
+                                                перезагрузка тоже возвращает его`},
+};
 async function loadHelp() {
   const [i, st] = await Promise.all([api("/api/recovery"), api("/api/status").catch(() => null)]);
   const up = i.sing_box === "active" && i.tun, ks = i.killswitch === "active";
@@ -1189,10 +1229,16 @@ async function loadHelp() {
     {now: up && !allDead && deadGroups.length > 0, title: "sing-box работает, но часть сайтов не открывается",
      text: `Серверы некоторых групп не отвечают — их блокирует эта сеть или они упали. Перепроверка задержки выберет живые серверы; полное обновление скачает свежую подписку. Проверьте и срок подписки на «Обзоре».`,
      btns: btn("retest", "Перепроверить задержку", "red") + " " + btn("update", "Обновить подписку")},
+    ...(st && st.system_dns && st.system_dns.on ? [{now: false, title: "Сайты не открываются по имени — DNS через VPN",
+     text: `На этом Mac DNS-запросы идут в туннель, к sing-box. Если сайты не открываются, а по адресу (например, http://1.1.1.1) открываются, или не находятся имена из вашей сети — выключите DNS через VPN: вернётся DNS из настроек сети. Без службы: <b>sudo gias dns off</b> в Терминале или перезагрузка.`,
+     btns: btn("system_dns_off", "Выключить DNS через VPN")}] : []),
     {now: false, title: "Крайний случай: интернет без VPN",
      text: `Если ничего не помогло, а интернет нужен сейчас — выключите kill switch. Трафик пойдёт напрямую, <b>с вашим настоящим IP</b>, в том числе туда, куда обычно шёл через VPN. Kill switch останется выключенным, пока вы не включите его здесь или на «Обзоре».`,
      btns: off ? "" : ks ? btn("killswitch_off", "Выключить kill switch") : btn("killswitch_on", "Включить kill switch обратно", "red")},
   ];
+  const term = TERMINAL[i.os] || TERMINAL.linux;
+  $("#hTermHow").textContent = term.how;
+  $("#hCmds").textContent = term.cmds;
   $("#hSteps").innerHTML = steps.map((x, n) => `
     <div class="card step${x.now ? " now" : ""}">
       <h3><span class="n">${n + 1}</span>${x.title}${x.now ? '<span class="badge">ваш случай</span>' : ""}</h3>

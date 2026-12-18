@@ -32,6 +32,8 @@ const usage = `gias — VPN-подписка → встроенный sing-box %
       --wifi-login       снять защиту, чтобы войти в публичный Wi-Fi
       --protect          вернуть защиту
   killswitch on|off      включить / выключить kill switch
+  dns on|off             macOS: DNS системы через VPN (по умолчанию выключено);
+                         sudo gias dns off — вернуть обычный DNS и без службы
   token [--install-for USER]  ключ доступа к службе
   watch                  уведомления о сбоях (от пользователя)
   service install [--user ИМЯ] | uninstall
@@ -70,6 +72,8 @@ func main() {
 		err = cmdRecover(args)
 	case "killswitch":
 		err = cmdKillSwitch(args)
+	case "dns":
+		err = cmdSystemDNS(args)
 	case "token":
 		err = cmdToken(args)
 	case "watch":
@@ -563,6 +567,35 @@ func cmdToken(args []string) error {
 	return nil
 }
 
+// cmdSystemDNS — «DNS через VPN» (macOS): через службу, а если она не отвечает,
+// «off» снимает подмену напрямую (нужны права администратора).
+func cmdSystemDNS(args []string) error {
+	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
+		return errors.New("использование: gias dns on|off")
+	}
+	if !platform.SystemDNSSupported {
+		return errors.New("DNS через VPN нужен только на macOS: здесь DNS и так идёт через туннель")
+	}
+	on := args[0] == "on"
+	if c, err := client(); err == nil && c.Up() {
+		return c.Action(map[bool]string{true: "system_dns_on", false: "system_dns_off"}[on], nil)
+	}
+	if on {
+		return errors.New("служба gias не отвечает — без неё DNS через VPN не включить")
+	}
+	if err := needAdmin(); err != nil {
+		return err
+	}
+	if err := platform.ClearSystemDNS(); err != nil {
+		return err
+	}
+	if st, e := gias.LoadSettings(); e == nil && st.SystemDNS { // и не ставить снова при запуске службы
+		st.SystemDNS = false
+		return gias.SaveSettings(st)
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------- watch
 
 func cmdWatch(args []string) error {
@@ -579,6 +612,10 @@ func cmdWatch(args []string) error {
 	}
 	down := map[string]bool{}
 	sbDown, svcDown := false, false
+	// сбой подтверждается повторной проверкой через recheck: служба могла только запускаться
+	// (вход в систему раньше службы, перезапуск установщиком), sing-box — перезапускаться с новым конфигом
+	svcSuspect, sbSuspect := false, false
+	ks, ksKnown := false, false // kill switch по последнему ответу службы: от него зависит, закрыт ли интернет
 	var alertSeen int64
 	var eventSeen int64
 	events := func(list []gias.Event) { // сторож службы: карантин и замена сервера, срочное обновление
@@ -594,12 +631,25 @@ func cmdWatch(args []string) error {
 			eventSeen = 1 // старые события при запуске не показывать
 		}
 	}
+	offline := func() string { // что с интернетом, пока VPN не работает
+		switch {
+		case !ksKnown:
+			return "Интернет может быть закрыт kill switch'ем"
+		case ks:
+			return "Интернет закрыт kill switch'ем"
+		default:
+			return "Kill switch выключен — трафик идёт мимо VPN, с настоящим IP"
+		}
+	}
 	// события — каждые 3 секунды (уведомление не должно отставать от окна),
 	// полное состояние — раз в interval
 	const eventsEvery = 3 * time.Second
+	const recheck = 10 * time.Second
+	every := time.Duration(*interval) * time.Second
 	var lastFull time.Time
+	soon := func() { lastFull = time.Now().Add(recheck - every) } // следующая полная проверка — через recheck
 	for {
-		if time.Since(lastFull) < time.Duration(*interval)*time.Second {
+		if time.Since(lastFull) < every {
 			var ev struct {
 				Events []gias.Event `json:"events"`
 			}
@@ -612,30 +662,46 @@ func cmdWatch(args []string) error {
 		lastFull = time.Now()
 		var s status
 		if err := c.Get("/api/status", &s); err != nil {
-			if !svcDown {
-				notify("gias не отвечает", "Служба gias не запущена — интернет закрыт kill switch'ем", true)
+			switch {
+			case svcDown:
+			case !svcSuspect:
+				svcSuspect = true
+				soon()
+			default:
+				notify("gias не отвечает", "Служба gias не запущена. "+offline(), true)
+				svcDown = true
 			}
-			svcDown = true
 		} else {
 			if svcDown {
 				notify("gias снова работает", "служба отвечает", false)
 			}
-			svcDown = false
+			svcDown, svcSuspect = false, false
+			ks, ksKnown = s.Services.KillSwitch.Active == "active", true
 			var al struct {
 				Alert *gias.Alert `json:"alert"`
 			}
 			if c.Get("/api/recovery", &al) == nil && al.Alert != nil && al.Alert.TS != alertSeen {
-				notify("sing-box не запускается", al.Alert.Text+" — откройте gias → «Нет сети?»", true)
+				if !s.VPNOff { // VPN выключен — sing-box и не запускается, старая тревога не нужна
+					notify("sing-box не запускается", al.Alert.Text+" — откройте gias → «Нет сети?»", true)
+				}
 				alertSeen = al.Alert.TS
 			}
 			// выключен намеренно или подписки ещё нет (конфига нет — sing-box и не должен работать) — не тревога
 			up := s.Services.SingBox.Active == "active" || s.VPNOff || !s.Configured
-			if !up && !sbDown {
-				notify("sing-box не работает", "Интернет заблокирован kill switch'ем до перезапуска", true)
-			} else if up && sbDown {
-				notify("sing-box снова работает", "VPN восстановлен", false)
+			switch {
+			case up:
+				if sbDown {
+					notify("sing-box снова работает", "VPN восстановлен", false)
+				}
+				sbDown, sbSuspect = false, false
+			case sbDown:
+			case !sbSuspect:
+				sbSuspect = true
+				soon()
+			default:
+				notify("sing-box не работает", offline()+". Служба перезапустит его сама", true)
+				sbDown = true
 			}
-			sbDown = !up
 			events(s.Events)
 			now := map[string]bool{}
 			for _, t := range s.Down {
@@ -694,7 +760,11 @@ func cmdService(args []string) error {
 		out("служба gias установлена и запущена")
 		return nil
 	case "uninstall":
-		platform.NewKillSwitch().Disable()
+		// kill switch — первым и обязательно: на Windows фильтры постоянные, и без программы
+		// gias (её удаляют следом) снять их было бы нечем
+		if err := platform.NewKillSwitch().Disable(); err != nil {
+			return fmt.Errorf("kill switch не снят, служба не удалена: %v", err)
+		}
 		if err := platform.UninstallService(); err != nil {
 			return err
 		}

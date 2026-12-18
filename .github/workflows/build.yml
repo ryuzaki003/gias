@@ -20,8 +20,8 @@ jobs:
   linux:
     runs-on: ubuntu-22.04 # старый glibc — архив работает и на старых, и на новых дистрибутивах
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: dtolnay/rust-toolchain@stable
@@ -32,7 +32,7 @@ jobs:
         run: cargo build --release
       - name: служба и архив
         run: make dist-linux VERSION=${VERSION#v}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gias-linux
           path: build/gias-*-linux-amd64.tar.gz
@@ -43,8 +43,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: dtolnay/rust-toolchain@stable
@@ -57,7 +57,7 @@ jobs:
       - name: окно и установщик
         working-directory: desktop
         run: cargo tauri build --config "{\"version\":\"${VERSION#v}\"}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gias-windows
           path: desktop/target/release/bundle/nsis/*.exe
@@ -65,8 +65,8 @@ jobs:
   macos:
     runs-on: macos-latest # Apple Silicon; Intel собирается кросс-компиляцией
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: dtolnay/rust-toolchain@stable
@@ -82,7 +82,7 @@ jobs:
       - name: окно (Intel)
         working-directory: desktop
         run: cargo tauri build --target x86_64-apple-darwin --config "{\"version\":\"${VERSION#v}\"}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gias-macos
           path: |
@@ -94,8 +94,8 @@ jobs:
     needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true

@@ -24,6 +24,12 @@ user_ctl() { [[ -n $USR ]] && systemctl --user -M "$USR@" "$@" 2>/dev/null || tr
 # ------------------------------------------------------------------ удаление
 if [[ ${1:-} == --uninstall || ${1:-} == --purge ]]; then
     user_ctl disable --now gias-watch.service
+    # сторож мог быть включён и у других пользователей (или удаляют из root-сессии, без sudo):
+    # убрать их ссылки автозапуска, иначе они останутся указывать на удалённый юнит
+    getent passwd | cut -d: -f6 | sort -u | while read -r home; do
+        [[ -d $home/.config/systemd/user ]] || continue
+        find "$home/.config/systemd/user" -maxdepth 2 -name gias-watch.service -type l -delete 2>/dev/null || true
+    done
     systemctl disable --now gias.service gias-killswitch.service 2>/dev/null || true
     nft delete table inet gias_killswitch 2>/dev/null || true   # сначала kill switch — чтобы не остаться без сети
     rm -f /etc/systemd/system/gias.service /etc/systemd/system/gias-killswitch.service \
