@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 const (
@@ -204,7 +205,7 @@ const (
 // InstallService — служба launchd: запуск при загрузке, перезапуск при сбое.
 // Повторный вызов обновляет программу службы (новая версия gias.app).
 func InstallService(exe string) error {
-	exec.Command("launchctl", "bootout", "system/com.gias.daemon").Run()
+	unloadService()
 	if err := copyFile(exe, binPath); err != nil {
 		return fmt.Errorf("копирование программы: %v", err)
 	}
@@ -227,14 +228,34 @@ func InstallService(exe string) error {
 	if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
 		return err
 	}
-	if out, err := exec.Command("launchctl", "bootstrap", "system", plistPath).CombinedOutput(); err != nil {
-		return fmt.Errorf("launchctl: %s", strings.TrimSpace(string(out)))
+	// «Bootstrap failed: 5: Input/output error» — launchd ещё не забыл прежнюю службу:
+	// подождать и повторить
+	var out []byte
+	var err error
+	for i := 0; i < 10; i++ {
+		if out, err = exec.Command("launchctl", "bootstrap", "system", plistPath).CombinedOutput(); err == nil {
+			return nil
+		}
+		time.Sleep(time.Second)
 	}
-	return nil
+	return fmt.Errorf("launchctl: %s", strings.TrimSpace(string(out)))
+}
+
+// unloadService выгружает службу и ждёт, пока launchd её действительно забудет: bootout
+// возвращается сразу, а служба ещё останавливается (снимает kill switch) — bootstrap
+// в это время падает с ошибкой 5.
+func unloadService() {
+	exec.Command("launchctl", "bootout", "system/com.gias.daemon").Run()
+	for i := 0; i < 50; i++ {
+		if exec.Command("launchctl", "print", "system/com.gias.daemon").Run() != nil {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func UninstallService() error {
-	exec.Command("launchctl", "bootout", "system/com.gias.daemon").Run()
+	unloadService()
 	if t, err := os.Readlink(cliLink); err == nil && t == binPath {
 		os.Remove(cliLink)
 	}

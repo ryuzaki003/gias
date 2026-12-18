@@ -292,7 +292,13 @@ func UninstallService() error {
 		return fmt.Errorf("служба %s: %v", ServiceName, err)
 	}
 	defer s.Close()
-	s.Control(svc.Stop)
+	// дождаться остановки: иначе Windows лишь помечает службу на удаление, и установка
+	// сразу после удаления падает с «служба помечена для удаления», а программа занята
+	if st, err := s.Query(); err == nil && st.State != svc.Stopped {
+		if err := stopService(s); err != nil {
+			log.Printf("⚠️  служба %s: %v", ServiceName, err)
+		}
+	}
 	return s.Delete()
 }
 
