@@ -250,12 +250,14 @@ func SaveSettings(s Settings) error { return writeJSON(SettingsPath, s, 0o600) }
 
 var (
 	domainRe = regexp.MustCompile(`^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_-]{1,63}$`)
-	procRe   = regexp.MustCompile(`^[\w.+@-]{1,64}$`)
-	ccRe     = regexp.MustCompile(`^[A-Za-z]{2}$`)
-	urlRe    = regexp.MustCompile(`^https?://\S+$`)
-	dohRe    = regexp.MustCompile(`^https://[^\s/]+(/\S*)?$`)
-	hwidRe   = regexp.MustCompile(`^[\w.:-]+$`)
-	subIDRe  = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
+	// имя файла программы: на macOS и Windows — часто с пробелами и скобками
+	// («Dolphin Anty Helper», «Google Chrome Helper (Renderer)»); без / \ и запятой (разделитель в окне)
+	procRe  = regexp.MustCompile(`^[\p{L}\p{N}_.+@()\[\]' -]{1,64}$`)
+	ccRe    = regexp.MustCompile(`^[A-Za-z]{2}$`)
+	urlRe   = regexp.MustCompile(`^https?://\S+$`)
+	dohRe   = regexp.MustCompile(`^https://[^\s/]+(/\S*)?$`)
+	hwidRe  = regexp.MustCompile(`^[\w.:-]+$`)
+	subIDRe = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 )
 
 func sval(v, name string, maxlen int, re *regexp.Regexp) (string, error) {
