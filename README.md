@@ -151,9 +151,19 @@ sudo build/darwin-arm64/gias service install    # Intel: build/darwin-amd64/gias
 cd desktop && cargo tauri build                 # окно: target/release/bundle/dmg/*.dmg
 ```
 Из `.dmg` перетащить gias в «Программы» (старое — «Заменить»; если занято — сначала значок gias
-в меню-баре → «Выйти»). Собранное на своём Mac запускается без `xattr`. Копия gias.app остаётся
-и в `desktop/target/release/bundle/macos` — поэтому в Launchpad два gias; лишнюю можно удалить
-или добавить `desktop/target` в исключения Spotlight.
+в меню-баре → «Выйти»). Собранное на своём Mac запускается без `xattr`. Запускать gias нужно
+из «Программ», а не из папки сборки или `.dmg`: автозапуск окна запоминает путь к приложению,
+а папку сборки следующая сборка перезапишет или очистка удалит.
+
+**Второй gias в Launchpad и Spotlight.** Копия gias.app остаётся в
+`desktop/target/release/bundle/macos`, и macOS показывает все копии приложения. Убрать:
+```bash
+rm -rf desktop/target/release/bundle/macos/gias.app   # после каждой сборки окна
+```
+Навсегда — «Системные настройки → Spotlight → Конфиденциальность… → +» → папка `desktop/target`:
+сборки туда же, но в меню они больше не попадают. Если Launchpad ещё показывает старый значок —
+`killall Dock`. Тусклые файлы в окне `.dmg` (`.background`, `.VolumeIcon.icns`) — служебные,
+видны, когда в Finder включены скрытые файлы (⌘⇧.); перетаскивать — обычный gias.
 
 Обновление:
 ```bash
@@ -161,6 +171,30 @@ git pull && make darwin && sudo build/darwin-arm64/gias service install
 ```
 Окно (`cargo tauri build` и замена gias.app) — только если менялась `desktop/`. Если окно новее
 службы, оно само предложит обновить службу.
+
+#### Место после сборки
+
+Установленному gias папка сборки не нужна: служба копируется в системную папку (Linux —
+`/usr/local/bin`, Windows — `C:\Program Files\gias`, macOS — `/Library/Application Support/gias/bin`),
+окно — в `/usr/local/bin`, `Program Files` или «Программы». Что занимает место:
+
+| Что | Где | Примерно |
+|---|---|---|
+| промежуточные файлы окна (Rust) | `desktop/target` | 3–6 ГБ |
+| служба и её копия для окна | `build/`, `desktop/binaries/` | ~45 МБ на систему и архитектуру |
+| кеш сборки Go (общий для всех проектов на Go) | `go env GOCACHE` | от сотен МБ до десятков ГБ |
+| модули Go (sing-box и др.) | `go env GOMODCACHE` | ~3 ГБ |
+| Rust и tauri-cli | `~/.rustup`, `~/.cargo` | ~1,5 ГБ |
+| Windows: Visual Studio Build Tools | `C:\Program Files (x86)\Microsoft Visual Studio` | 5–8 ГБ |
+
+Очистка (в папке gias; на Windows — в Git Bash):
+```bash
+(cd desktop && cargo clean)   # desktop/target целиком — заодно и копия gias.app на macOS
+make clean                    # build/ и desktop/binaries/
+go clean -cache               # кеш сборки Go
+go clean -modcache            # модули Go — скачаются заново при следующей сборке
+```
+Цена — время: следующая сборка окна пойдёт с нуля (5–15 минут вместо одной-двух).
 
 #### Для разработки
 
