@@ -36,7 +36,7 @@ gias daemon  (служба, права администратора)
 
 ## Сборка
 
-Нужен Go 1.24+. sing-box скачивается как модуль Go.
+Нужны **Go 1.27.3+** (`go.mod`) и git, make. sing-box скачивается как модуль Go.
 
 ```bash
 make linux      # build/linux-amd64/gias
@@ -45,12 +45,44 @@ make darwin     # build/darwin-{arm64,amd64}/gias
 make vet
 ```
 
-Окно (нужны Rust и, на Linux, `webkit2gtk-4.1`):
+Окно (Tauri) — нужны Rust (https://rustup.rs) и, на Linux, `webkit2gtk-4.1`:
 
 ```bash
-cd desktop && cargo build --release          # target/release/gias-app
-cargo install tauri-cli && cargo tauri build # установочные пакеты (deb/rpm/AppImage, msi, dmg)
+cd desktop && cargo build --release                       # target/release/gias-app
+cargo install tauri-cli --version "^2" --locked           # один раз
+cargo tauri build      # установочные пакеты (deb/rpm/AppImage, exe, dmg) — в target/release/bundle
 ```
+
+### macOS из исходников
+
+Один раз — инструменты (Homebrew не нужен):
+
+1. **git, make, компилятор** — инструменты командной строки Apple. macOS сама предлагает их
+   установить при первом вызове `git` или `make`; заранее — `xcode-select --install`. Проверка:
+   `xcode-select -p` показывает путь.
+2. **Go** — установщик `.pkg` с https://go.dev/dl/ (`darwin-arm64` — Apple Silicon, `darwin-amd64` —
+   Intel). Проверка в новом окне Терминала: `go version`.
+3. **Rust** — `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, затем
+   `source "$HOME/.cargo/env"`.
+4. **tauri-cli** — `cargo install tauri-cli --version "^2" --locked` (5–10 минут).
+
+Сборка и установка:
+
+```bash
+git clone https://github.com/ryuzaki003/gias.git && cd gias
+make darwin                                     # служба; копия кладётся и в окно
+sudo build/darwin-arm64/gias service install    # Intel: build/darwin-amd64/gias
+cd desktop && cargo tauri build                 # окно: target/release/bundle/dmg/*.dmg
+```
+
+Из `.dmg` перетащить gias в «Программы» (старое — «Заменить»; если занято — сначала значок gias
+в меню-баре → «Выйти»). Собранное на своём Mac запускается без `xattr`. Копия gias.app остаётся
+и в `desktop/target/release/bundle/macos` — поэтому в Launchpad два gias; лишнюю можно удалить
+или добавить `desktop/target` в исключения Spotlight.
+
+Обновление: `git pull && make darwin && sudo build/darwin-arm64/gias service install` — страница
+окна встроена в службу, так что этого достаточно; `cargo tauri build` и замена gias.app — только
+если менялась папка `desktop/`. Если окно новее службы, оно само предложит обновить службу.
 
 ## Готовые сборки
 
