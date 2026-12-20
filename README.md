@@ -34,74 +34,143 @@ gias daemon  (служба, права администратора)
 | `desktop` | окно на Tauri 2 |
 | `dist/linux` | systemd-юниты, ярлык окна, установщик |
 
-## Сборка
+## Установка
 
-Нужны **Go 1.27.3+** (`go.mod`) и git, make. sing-box скачивается как модуль Go.
+Два пути: **готовый релиз** — ничего собирать не нужно; **из исходников** — свежий код из `main`,
+нужны Go и Rust. Сторонние программы (Homebrew и т. п.) не нужны ни там, ни там.
 
+### Путь 1: готовый релиз
+
+[GitHub Releases](https://github.com/ryuzaki003/gias/releases) — релиз собирается сам на тег `v*`
+(`.github/workflows/build.yml`; без тега — вкладка Actions → build → Run workflow).
+
+**Linux** (x86-64, systemd):
 ```bash
-make linux      # build/linux-amd64/gias
-make windows    # build/windows-amd64/gias.exe
-make darwin     # build/darwin-{arm64,amd64}/gias
-make vet
+tar xf gias-*-linux-amd64.tar.gz && sudo gias-*-linux-amd64/install.sh
+sudo gias setup <ссылка на подписку>      # при первой установке (или на «Обзоре» в окне)
 ```
 
-Окно (Tauri) — нужны Rust (https://rustup.rs) и, на Linux, `webkit2gtk-4.1`:
+**Windows 10/11** (x64): запустить `gias_<версия>_x64-setup.exe`. Без подписи Microsoft —
+«Подробнее → Выполнить в любом случае».
 
+**macOS 13 Ventura и новее**: `…_aarch64.dmg` — Apple Silicon, `…_x64.dmg` — Intel. Перетащить
+gias в «Программы», снять карантин (без подписи Apple) и открыть:
 ```bash
-cd desktop && cargo build --release                       # target/release/gias-app
-cargo install tauri-cli --version "^2" --locked           # один раз
-cargo tauri build      # установочные пакеты (deb/rpm/AppImage, exe, dmg) — в target/release/bundle
+xattr -dr com.apple.quarantine /Applications/gias.app
 ```
+Окно предложит «Установить службу» и спросит пароль администратора.
 
-### macOS из исходников
+Обновление — так же: новый архив / установщик / `.dmg` поверх старого. Настройки, подписка и ключ
+доступа остаются.
 
-Один раз — инструменты (Homebrew не нужен):
+### Путь 2: из исходников
 
-1. **git, make, компилятор** — инструменты командной строки Apple. macOS сама предлагает их
-   установить при первом вызове `git` или `make`; заранее — `xcode-select --install`. Проверка:
-   `xcode-select -p` показывает путь.
-2. **Go** — установщик `.pkg` с https://go.dev/dl/ (`darwin-arm64` — Apple Silicon, `darwin-amd64` —
-   Intel). Проверка в новом окне Терминала: `go version`.
-3. **Rust** — `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, затем
-   `source "$HOME/.cargo/env"`.
-4. **tauri-cli** — `cargo install tauri-cli --version "^2" --locked` (5–10 минут).
+Везде одно и то же: **служба** (`gias`, Go) — `make <система>`; **окно** (Tauri 2, Rust) —
+`cargo build` на Linux, `cargo tauri build` (с упаковкой в установщик) на Windows и macOS.
+Страница управления встроена в службу, поэтому при обновлении обычно хватает пересобрать службу;
+окно — только если менялась папка `desktop/`.
+
+Версии: **Go 1.27.3+** (`go.mod`), Rust — актуальный stable.
+
+#### Linux
+
+Один раз — инструменты:
+
+1. Git, make, компилятор C и библиотеки окна:
+   ```bash
+   # Debian / Ubuntu / Mint
+   sudo apt install git make build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+   # Arch
+   sudo pacman -S --needed git make base-devel webkit2gtk-4.1 libayatana-appindicator librsvg
+   # Fedora
+   sudo dnf install git make gcc webkit2gtk4.1-devel libayatana-appindicator-gtk3-devel librsvg2-devel
+   ```
+2. Go — пакет дистрибутива, если он не старше 1.27.3, иначе архив с https://go.dev/dl/.
+3. Rust — `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, затем
+   `source "$HOME/.cargo/env"`. tauri-cli на Linux не нужен.
 
 Сборка и установка:
+```bash
+git clone https://github.com/ryuzaki003/gias.git && cd gias
+make linux                              # служба: build/linux-amd64/gias
+(cd desktop && cargo build --release)   # окно: desktop/target/release/gias-app
+sudo dist/linux/install.sh              # ставит обе программы, службы systemd, ярлык
+sudo gias setup <ссылка на подписку>    # при первой установке (или на «Обзоре» в окне)
+```
 
+Обновление:
+```bash
+git pull && make linux && sudo dist/linux/install.sh
+```
+Окно (`cargo build --release`) — только если менялась `desktop/`; `install.sh` берёт то, что собрано.
+
+#### Windows
+
+Команды — в **Git Bash** (ставится с Git): Makefile написан для sh.
+
+Один раз — инструменты:
+
+1. Git — https://git-scm.com/download/win (вместе с ним Git Bash).
+2. Go — установщик `.msi` с https://go.dev/dl/ (`windows-amd64`).
+3. Rust — `rustup-init.exe` с https://rustup.rs. Он предложит поставить Visual Studio Build Tools
+   («Разработка классических приложений на C++») — согласиться: без них Rust не собирает.
+   WebView2 в Windows 10/11 уже есть.
+4. make — `winget install ezwinports.make` (или `choco install make`). Открыть Git Bash заново.
+5. tauri-cli — `cargo install tauri-cli --version "^2" --locked` (5–10 минут).
+
+Сборка и установка (Git Bash):
+```bash
+git clone https://github.com/ryuzaki003/gias.git && cd gias
+make windows                          # служба; копия кладётся и в окно (desktop/binaries)
+cd desktop && cargo tauri build       # окно и установщик: target/release/bundle/nsis/*-setup.exe
+```
+Запустить получившийся `gias_<версия>_x64-setup.exe` — дальше как с релизом.
+
+Обновление: `git pull`, `make windows`, `cargo tauri build`, снова запустить установщик — служба на
+Windows ставится только им, поэтому окно пересобирается каждый раз.
+
+#### macOS
+
+Один раз — инструменты:
+
+1. Git, make, компилятор — инструменты командной строки Apple. macOS сама предлагает их
+   установить при первом вызове `git` или `make`; заранее — `xcode-select --install`. Проверка:
+   `xcode-select -p` показывает путь.
+2. Go — установщик `.pkg` с https://go.dev/dl/ (`darwin-arm64` — Apple Silicon, `darwin-amd64` —
+   Intel). Проверка в новом окне Терминала: `go version`.
+3. Rust — `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, затем
+   `source "$HOME/.cargo/env"`.
+4. tauri-cli — `cargo install tauri-cli --version "^2" --locked` (5–10 минут). Без него получится
+   только голый файл окна, без gias.app: ни меню-бара как у приложения, ни уведомлений.
+
+Сборка и установка:
 ```bash
 git clone https://github.com/ryuzaki003/gias.git && cd gias
 make darwin                                     # служба; копия кладётся и в окно
 sudo build/darwin-arm64/gias service install    # Intel: build/darwin-amd64/gias
 cd desktop && cargo tauri build                 # окно: target/release/bundle/dmg/*.dmg
 ```
-
 Из `.dmg` перетащить gias в «Программы» (старое — «Заменить»; если занято — сначала значок gias
 в меню-баре → «Выйти»). Собранное на своём Mac запускается без `xattr`. Копия gias.app остаётся
 и в `desktop/target/release/bundle/macos` — поэтому в Launchpad два gias; лишнюю можно удалить
 или добавить `desktop/target` в исключения Spotlight.
 
-Обновление: `git pull && make darwin && sudo build/darwin-arm64/gias service install` — страница
-окна встроена в службу, так что этого достаточно; `cargo tauri build` и замена gias.app — только
-если менялась папка `desktop/`. Если окно новее службы, оно само предложит обновить службу.
+Обновление:
+```bash
+git pull && make darwin && sudo build/darwin-arm64/gias service install
+```
+Окно (`cargo tauri build` и замена gias.app) — только если менялась `desktop/`. Если окно новее
+службы, оно само предложит обновить службу.
 
-## Готовые сборки
-
-[GitHub Releases](https://github.com/ryuzaki003/gias/releases): архив для Linux, установщик для
-Windows, образы для macOS — Go и Rust не нужны. Релиз собирается сам на тег `v*`
-(`.github/workflows/build.yml`). Linux из архива:
+#### Для разработки
 
 ```bash
-tar xf gias-*-linux-amd64.tar.gz && sudo gias-*-linux-amd64/install.sh
+make linux | make windows | make darwin   # служба под любую систему — собирается с любой
+make vet                                  # go vet с нужными тегами
+make test                                 # тесты
 ```
 
-## Установка на Linux
-
-```bash
-make linux
-(cd desktop && cargo build --release)
-sudo dist/linux/install.sh
-sudo gias setup <ссылка на подписку>      # при первой установке
-```
+## Linux
 
 Повторный запуск `install.sh` обновляет gias: настройки, ключ доступа, копия подписки и списки
 остаются. sing-box при этом перезапускается — связь пропадает на пару секунд.
@@ -113,10 +182,6 @@ HWID — `sha256("gias:" + /etc/machine-id)`, первые 16 знаков. Не
 
 ## Windows и macOS
 
-Окно Tauri собирается только на своей системе, поэтому сборка — на машинах GitHub:
-`.github/workflows/build.yml` (вкладка Actions → build → Run workflow). Получаются установщик
-`gias_0.3.3_x64-setup.exe` и образы `gias_0.3.3_aarch64.dmg` / `gias_0.3.3_x64.dmg`.
-На своей машине: `make windows` (или `make darwin`), затем `cd desktop && cargo tauri build`.
 Служба (`gias.exe` / `gias`) едет внутри установщика рядом с окном.
 
 **Windows.** Установщик просит права администратора, ставит службу gias (автозапуск,
